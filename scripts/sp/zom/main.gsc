@@ -13,63 +13,13 @@
 
 init()
 {
+    SetDvar("sv_timeout", "1800");
+    SetDvar("sv_connectTimeout", "1800");
+    SetDvar("player_backspeedscale", "1");
+    SetDvar("player_strafespeedscale", "1");
+
     level thread onPlayerConnect();
     level thread scripts\sp\zom\listeners\vigilador_guardado::savedataOnPlayerConnect();
-    testFileIO();
-}
-
-testFileIO()
-{
-    if (getDvarInt("scr_allowFileIo") != 1)
-    {
-        IPrintLnBold("^1File I/O test: enable scr_allowFileIo first");
-        return;
-    }
-
-    path = "coop_pause_io_test.txt";
-    expectedLine = "Antonio Plutonium T5 file I/O test";
-
-    writeHandle = fs_fopen(path, "write");
-    if (writeHandle == 0)
-    {
-        IPrintLnBold("^1File I/O test: could not open file for writing");
-        return;
-    }
-
-    writeSuccess = fs_writeline(writeHandle, expectedLine);
-    fs_fclose(writeHandle);
-    if (!writeSuccess)
-    {
-        IPrintLnBold("^1File I/O test: writing the line failed");
-        return;
-    }
-
-    readHandle = fs_fopen(path, "read");
-    if (readHandle == 0)
-    {
-        IPrintLnBold("^1File I/O test: could not open file for reading");
-        return;
-    }
-
-    actualLine = fs_readline(readHandle);
-    fs_fclose(readHandle);
-
-    if (!isDefined(actualLine))
-    {
-        IPrintLnBold("^1File I/O test: file was empty or could not be read");
-        return;
-    }
-
-    level.fileIOTestReadLine = actualLine;
-
-    if (actualLine == expectedLine)
-    {
-        IPrintLnBold("^2File I/O test passed: write and read match");
-    }
-    else
-    {
-        IPrintLnBold("^1File I/O test failed: read content does not match");
-    }
 }
 
 onPlayerConnect()
@@ -77,6 +27,8 @@ onPlayerConnect()
     for (;;)
     {
         level waittill("connected", player);
+        player SetClientDvar("cl_timeout", "3600");
+        player SetClientDvar("cl_connectTimeout", "3600");
         player thread onPlayerSpawned();
     }
 }
@@ -88,7 +40,6 @@ onPlayerSpawned()
     for (;;)
     {
         self waittill("spawned_player");
-        self.savedataSpawned = true;
 
         while (!IsDefined(self.savedataLoadComplete))
             wait 0.05;
@@ -96,15 +47,12 @@ onPlayerSpawned()
             wait 0.05;
 
         // Mensaje de bienvenida en la esquina inferior izquierda
-        IPrintLnBold("^2Mod cargado correctamente!");
+        iPrintLn("Mod Coop Pause Zombies 1.0 loaded");
 
-        if (isDefined(level.fileIOTestReadLine))
-            IPrintLnBold("^2Texto leído del archivo: " + level.fileIOTestReadLine);
-
-        if (!IsDefined(self.savedataDefaultScoreAssigned))
+        if (!self.savedataDefaultScoreAssigned)
         {
             if (!self.savedataHasSavegame)
-                self.score = 10000;
+                self.score = 11000;
             self.savedataDefaultScoreAssigned = true;
         }
     }

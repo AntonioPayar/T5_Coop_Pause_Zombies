@@ -7,19 +7,23 @@ savedataOnPlayerConnect()
     for (;;)
     {
         level waittill("connected", player);
-        player.savedataDowned = false;
         player.savedataLoadComplete = false;
         player.savedataHasSavegame = false;
-        if (!IsDefined(player.savedataSpawned))
-            player.savedataSpawned = false;
-        if (!IsDefined(player.savedataApplied))
-            player.savedataApplied = false;
+        player.savedataApplied = false;
+        player.savedataDefaultScoreAssigned = false;
 
-        player thread savedataLoadPlayer();
-        player thread savedataWatchPlayerDowned();
-        player thread savedataWatchPlayerRevived();
+        player thread savedataWatchPlayerSpawned();
         player thread savedataWatchPlayerDisconnect();
+        player thread savedataWatchPlayerSaveCommand();
     }
+}
+
+savedataWatchPlayerSpawned()
+{
+    self endon("disconnect");
+    self waittill("spawned_player");
+    wait 0.1;
+    savedataLoadPlayer();
 }
 
 savedataLoadPlayer()
@@ -41,7 +45,7 @@ savedataLoadPlayer()
     if (!fs_testfile(path))
     {
         self.savedataLoadComplete = true;
-        IPrintLnBold(player_name + " no tiene savegame");
+        iPrintLn(player_name + " dont have savegame");
         return;
     }
 
@@ -58,13 +62,6 @@ savedataLoadPlayer()
     self.savedataWeapons = savedata[2];
     self.savedataPosition = savedata[3];
     self.savedataHasSavegame = true;
-    self.savedataLoadComplete = true;
-
-    while (!self.savedataSpawned)
-        wait 0.05;
-
-    if (self.savedataApplied)
-        return;
 
     self.savedataApplied = true;
     self SetOrigin(self.savedataPosition[0]);
@@ -72,6 +69,14 @@ savedataLoadPlayer()
     self scripts\sp\zom\listeners\vigilador_estadisticas::aplicar_stats(self.savedataStats);
     self scripts\sp\zom\listeners\vigilador_armas::dar_armas(self.savedataWeapons);
     self thread savedataRestorePerksAndThirdWeapon(self.savedataPerks, self.savedataWeapons);
+
+    fs_remove(path);
+    if (fs_testfile(path))
+        Print("Savedata: could not remove loaded file " + path + ".");
+    else
+        Print("Savedata: removed loaded file " + path + ".");
+
+    self.savedataLoadComplete = true;
 }
 
 savedataRestorePerksAndThirdWeapon(perks, weapons)
@@ -81,26 +86,22 @@ savedataRestorePerksAndThirdWeapon(perks, weapons)
     self scripts\sp\zom\listeners\vigilador_armas::dar_tercera_arma(weapons);
 }
 
-savedataWatchPlayerDowned()
-{
-    self endon("disconnect");
-
-    for (;;)
-    {
-        self waittill("player_downed");
-
-        if (self.savedataDowned)
-            continue;
-
-        self.savedataDowned = true;
-        savedataSavePlayer();
-    }
-}
-
 savedataWatchPlayerDisconnect()
 {
     self waittill("disconnect");
     savedataSavePlayer();
+}
+
+savedataWatchPlayerSaveCommand()
+{
+    self endon("disconnect");
+    self NotifyOnPlayerCommand("savedata_save_game", "save_game");
+
+    for (;;)
+    {
+        self waittill("savedata_save_game");
+        savedataSavePlayer();
+    }
 }
 
 savedataSavePlayer()
@@ -145,18 +146,7 @@ savedataSavePlayer()
     }
 
     fs_fclose(file);
-    IPrintLnBold("^2Savedata written for " + player_name);
-    Print("Savedata written to scriptdata/" + path);
+    iPrintLn("^2Savedata written for " + player_name);
+    iPrintLn("Savedata written to scriptdata/" + path);
     return true;
-}
-
-savedataWatchPlayerRevived()
-{
-    self endon("disconnect");
-
-    for (;;)
-    {
-        self waittill("player_revived");
-        self.savedataDowned = false;
-    }
 }

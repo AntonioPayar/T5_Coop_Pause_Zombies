@@ -103,7 +103,7 @@ dar_armas( lista_armas )
     if( granada_tactica == "zombie_cymbal_monkey" )
     {
         self maps\_zombiemode_weap_cymbal_monkey::player_give_cymbal_monkey();
-        if( int(ammo_monos) > 0 )
+        if( IsDefined(ammo_monos) && int(ammo_monos) >= 0 )
         {
             self SetWeaponAmmoClip( "zombie_cymbal_monkey", int(ammo_monos) );
         }

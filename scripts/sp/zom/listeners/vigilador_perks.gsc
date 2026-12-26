@@ -2,13 +2,8 @@
 #include common_scripts\utility;
 #include maps\_zombiemode_utility;
 
-#include scripts\sp\perks_jugadores;
-
 dar_perks(lista_perks)
 {
-    // -------------------------------------------------------------
-    // FASE 1: EXCEPCIÓN PRE-ELECTRICIDAD (SOLO REVIVE)
-    // -------------------------------------------------------------
     jugadores = GetPlayers();
 
     // Obtenemos lista de jugadores actuales para ver si es SOLO
@@ -30,17 +25,7 @@ dar_perks(lista_perks)
     }
 
     // -------------------------------------------------------------
-    // FASE 2: BLOQUEO DE ELECTRICIDAD
-    // -------------------------------------------------------------
-    
-    // Aquí el script se CONGELA hasta que alguien active la corriente
-    flag_wait( "power_on" );
-
-    // Esperamos a que las máquinas hagan la animación de encendido
-    wait 3;
-
-    // -------------------------------------------------------------
-    // FASE 3: RESTO DE PERKS
+    // FASE 2: RESTO DE PERKS
     // -------------------------------------------------------------
     for( i = 0; i < lista_perks.size; i++ )
     {
