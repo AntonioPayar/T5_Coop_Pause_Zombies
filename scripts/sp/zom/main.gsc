@@ -18,42 +18,51 @@ init()
     SetDvar("player_backspeedscale", "1");
     SetDvar("player_strafespeedscale", "1");
 
+    level.savedataRoundThreshold = 10;
+    scripts\sp\zom\listeners\vigilador_guardado::savedataInitializeSession();
+
     level thread onPlayerConnect();
-    level thread scripts\sp\zom\listeners\vigilador_guardado::savedataOnPlayerConnect();
+    level thread scripts\sp\zom\listeners\vigilador_guardado::savedataDeleteOnGameOver();
 }
 
 onPlayerConnect()
 {
+    level endon("end_game");
+    level endon("intermission");
+
     for (;;)
     {
         level waittill("connected", player);
+        player FreezeControls(true);
         player SetClientDvar("cl_timeout", "3600");
         player SetClientDvar("cl_connectTimeout", "3600");
         player thread onPlayerSpawned();
+        scripts\sp\zom\listeners\vigilador_guardado::savedataInitializePlayer(player);
     }
 }
 
 onPlayerSpawned()
 {
     self endon("disconnect");
+    level endon("end_game");
+    level endon("intermission");
+    self waittill("spawned_player");
 
-    for (;;)
+    while (!IsDefined(self.savedataLoadComplete))
+        wait 0.05;
+    while (!self.savedataLoadComplete)
+        wait 0.05;
+
+    wait 2;
+    self FreezeControls(false);
+
+    // Mensaje de bienvenida en la esquina inferior izquierda
+    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"1.0.12"+"^3 loaded");
+
+    if (!self.savedataDefaultScoreAssigned)
     {
-        self waittill("spawned_player");
-
-        while (!IsDefined(self.savedataLoadComplete))
-            wait 0.05;
-        while (!self.savedataLoadComplete)
-            wait 0.05;
-
-        // Mensaje de bienvenida en la esquina inferior izquierda
-        iPrintLn("Mod Coop Pause Zombies 1.0 loaded");
-
-        if (!self.savedataDefaultScoreAssigned)
-        {
-            if (!self.savedataHasSavegame)
-                self.score = 11000;
-            self.savedataDefaultScoreAssigned = true;
-        }
+        if (!self.savedataHasSavegame)
+            self.score = 11000;
+        self.savedataDefaultScoreAssigned = true;
     }
 }

@@ -2,23 +2,15 @@
 #include common_scripts\utility;
 #include maps\_zombiemode_utility;
 
-any_player_is_down()
-{
-    players = GetPlayers();
-    for( i = 0; i < players.size; i++ ) {
-        if ( IsDefined(players[i]) ) {
-            if ( (IsDefined(players[i].revivetrigger)) || (IsDefined(players[i].laststand) && players[i].laststand) ) return true;
-        }
-    }
-    return false;
-}
 
 save_estadisticas(p, file)
 {
     if (!IsDefined(p) || !IsDefined(file))
         return false;
 
-    player_name = p.playername;
+    player_name = p.savedataPlayerName;
+    if (!IsDefined(player_name) || player_name == "")
+        player_name = p.playername;
     if (!IsDefined(player_name) || player_name == "")
         player_name = "" + p GetGuid();
 
@@ -67,7 +59,9 @@ save_weapons(p, file)
     if (!IsDefined(p) || !IsDefined(file))
         return false;
 
-    player_name = p.playername;
+    player_name = p.savedataPlayerName;
+    if (!IsDefined(player_name) || player_name == "")
+        player_name = p.playername;
     if (!IsDefined(player_name) || player_name == "")
         player_name = "" + p GetGuid();
 
@@ -138,7 +132,9 @@ save_perks(p, file)
     if (!IsDefined(p) || !IsDefined(file))
         return false;
 
-    player_name = p.playername;
+    player_name = p.savedataPlayerName;
+    if (!IsDefined(player_name) || player_name == "")
+        player_name = p.playername;
     if (!IsDefined(player_name) || player_name == "")
         player_name = "" + p GetGuid();
 

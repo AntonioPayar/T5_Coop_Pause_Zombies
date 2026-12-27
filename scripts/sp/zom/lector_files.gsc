@@ -14,7 +14,7 @@ get_save_game_name()
     {
         f = fs_fopen(filename, "read");
         
-        if( IsDefined(f) )
+        if( IsDefined(f) && f != 0 )
         {
             // Leemos la línea bruta: "LI|1_Players_2026-02-01_Round_5"
             raw_line = fs_readline(f);
@@ -273,6 +273,11 @@ set_personajes()
     if( !fs_testfile(path) ) return;
 
     f = fs_fopen(path, "read");
+    if (f == 0)
+    {
+        Print("Cache Players: could not open " + path);
+        return;
+    }
 
     nombre = "";
     character = "";

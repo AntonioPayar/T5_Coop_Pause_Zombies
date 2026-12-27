@@ -46,5 +46,5 @@ aplicar_stats(datos)
     // Este truco suma 0 puntos para forzar el refresco visual inmediato.
     self maps\_zombiemode_score::add_to_player_score( 0 );
 
-    IPrintLn( "Stats del Jugador 01 Cargadas" );
+    iPrintLn( "^2Stats of ^3" + self.playername + "^2 loaded" );
 }
