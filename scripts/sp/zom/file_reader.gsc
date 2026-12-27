@@ -2,45 +2,6 @@
 #include common_scripts\utility;
 #include maps\_zombiemode_utility;
 
-get_save_game_name()
-{
-    // 1. Definimos el archivo (Asegúrate que en Python se llame igual)
-    filename = "name_save_game.txt"; 
-    
-    // Texto por defecto si falla la lectura
-    texto_final = "No Save Found"; 
-
-    if( fs_testfile(filename) )
-    {
-        f = fs_fopen(filename, "read");
-        
-        if( IsDefined(f) && f != 0 )
-        {
-            // Leemos la línea bruta: "LI|1_Players_2026-02-01_Round_5"
-            raw_line = fs_readline(f);
-            fs_fclose(f);
-
-            // 2. PROCESAMIENTO (Quitar el "LI|")
-            // StrTok divide el texto usando el separador "|"
-            tokens = StrTok(raw_line, "|");
-
-            // Verificamos si tiene el formato correcto (LI + Texto)
-            if( tokens.size >= 2 && tokens[0] == "LI" )
-            {
-                // tokens[0] es "LI"
-                // tokens[1] es "1_Players_2026-02-01_Round_5"
-                texto_final = tokens[1]; 
-            }
-            else if( IsDefined(raw_line) && raw_line != "" )
-            {
-                // Si por alguna razón no tiene prefijo pero tiene texto, lo mostramos tal cual
-                texto_final = raw_line;
-            }
-        }
-    }
-    
-    return texto_final;
-}
 
 // ==============================================================================
 //          CACHEAR ARMAS
@@ -258,65 +219,4 @@ init_players_cache_from_file(path)
         }
     }
     fs_fclose(f);
-}
-
-
-// ==============================================================================
-//          CACHEAR PERSONAJES POR JUGADOR 
-// ==============================================================================
-set_personajes()
-{
-    string_nombres = "";
-    string_chars = "";
-
-    path = "load_players.txt";
-    if( !fs_testfile(path) ) return;
-
-    f = fs_fopen(path, "read");
-    if (f == 0)
-    {
-        Print("Cache Players: could not open " + path);
-        return;
-    }
-
-    nombre = "";
-    character = "";
-    
-    while(1)
-    {
-        linea = fs_readline(f);
-        if( !IsDefined(linea) ) break; 
-
-        datos = StrTok(linea, "|");
-
-        // Validamos que tenga tamaño suficiente (LP + 8 datos hasta character = 9 elementos mínimo)
-        if( datos.size >= 9 && datos[0] == "LP" )
-        {
-            nombre = datos[1];
-            character = datos[8]; 
-
-            // ---------------------------------------------------------
-            // LÓGICA DE CONCATENACIÓN (CSV SIN ESPACIOS)
-            // ---------------------------------------------------------
-            
-            // Si el string NO está vacío, significa que ya hay un jugador antes.
-            // Añadimos la coma separadora antes de meter el nuevo.
-            if( string_nombres != "" )
-            {
-                string_nombres = string_nombres + ",";
-                string_chars   = string_chars + ",";
-            }
-
-            // Añadimos el dato actual
-            string_nombres = string_nombres + nombre;
-            string_chars   = string_chars + character;
-        }
-    }
-    fs_fclose(f);
-
-    // 2. Guardamos en DVARs
-    // Resultado ej: "Son_of_Odin,Manolo,Paco"
-    SetDvar( "nombre_jugadores", string_nombres );
-    SetDvar( "personaje_jugador", string_chars );
-    LogPrint("LCharacter -> "+nombre+" \n");
 }

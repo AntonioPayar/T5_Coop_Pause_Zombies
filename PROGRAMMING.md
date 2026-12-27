@@ -9,13 +9,13 @@ All runtime GSC code is under `scripts\sp\zom\`.
 | File | Responsibility |
 | --- | --- |
 | `main.gsc` | Entry point, shared dvar setup, round threshold, connection listener, spawn gating, initial score fallback. |
-| `listeners\vigilador_guardado.gsc` | Per-player save/load lifecycle, periodic and manual saves, startup cleanup, game-over cleanup. |
+| `listeners\save_listener.gsc` | Per-player save/load lifecycle, periodic and manual saves, startup cleanup, game-over cleanup. |
 | `save_game.gsc` | Serializes player statistics, perks, and weapons into the open save file. |
-| `cargar_datos_files.gsc` | Reads the active per-player save file and parses its `LP`, `LPe`, and `LW` rows. |
-| `lector_files.gsc` | Shared parsers and older file/cache helper routines. The active per-player loader calls its line parsers. |
-| `listeners\vigilador_estadisticas.gsc` | Applies loaded score and statistics to the player. |
-| `listeners\vigilador_armas.gsc` | Rebuilds the player's inventory and ammunition, including the optional third weapon. |
-| `listeners\vigilador_perks.gsc` | Restores perks and handles solo Quick Revive behavior. |
+| `load_data_files.gsc` | Reads the active per-player save file and parses its `LP`, `LPe`, and `LW` rows. |
+| `file_reader.gsc` | Shared parsers and older file/cache helper routines. The active per-player loader calls its line parsers. |
+| `listeners\listener_statistics.gsc` | Applies loaded score and statistics to the player. |
+| `listeners\listener _weapons.gsc` | Rebuilds the player's inventory and ammunition, including the optional third weapon. |
+| `listeners\listener_perks.gsc` | Restores perks and handles solo Quick Revive behavior. |
 
 `missingasset.csv` is not part of the save/load lifecycle. `.gitignore` excludes runtime `scriptdata` contents and `games_mp.log`; do not commit player save files or runtime logs.
 
@@ -59,13 +59,13 @@ The loader:
 1. Resolves the same player name and constructs `<name>.txt`.
 2. If `savedataSkipLoadThisSession` is true, marks loading complete, reports “New game,” and does not read a save.
 3. Requires `scr_allowFileIo == 1` and `fs_testfile(path)` to continue.
-4. Calls `cargar_datos_files::get_player_savedata_kino()` to read and validate all three data rows.
+4. Calls `load_data_files::load_data_files()` to read and validate all three data rows.
 5. Applies position and angles, statistics, weapons, and perks.
 6. Removes the file after successful application and marks loading complete.
 
 The save is therefore **single-use on successful load**. A player must save again to create another checkpoint. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player.
 
-The function name `get_player_savedata_kino` is historical. The implementation is a generic parser, but Kino is the only map tested. Do not infer cross-map compatibility from the function name or its current behavior.
+The function name `load_data_files` is historical. The implementation is a generic parser, but Kino is the only map tested. Do not infer cross-map compatibility from the function name or its current behavior.
 
 ## Saving behavior
 

@@ -3,7 +3,7 @@
 #include maps\_zombiemode_utility;
 
 
-aplicar_stats(datos)
+apply_stats(datos)
 {
     // 1. Obtenemos tus datos
     // datos = scripts\sp\estadisticas_jugadores::get_player01_info_kino();

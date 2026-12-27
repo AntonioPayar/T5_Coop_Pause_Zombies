@@ -5,15 +5,15 @@
 #include maps\_zombiemode_claymore;
 
 // ==============================================================================
-// FUNCIÓN HELPER (Para no repetir código 3 veces)
+// FUNCIÓN HELPER
 // ==============================================================================
-dar_arma_con_municion( arma, clip, stock )
+savedata_give_weapon_with_ammunition( arma, clip, stock )
 {
     if( arma != "none" && arma != "" )
     {
         // A. Dar el arma (con o sin camuflaje PaP)
-        if( es_arma_mejorada( arma ) ){
-            opts_1 = self get_pap_opts( arma );
+        if( savedata_is_upgraded_weapon( arma ) ){
+            opts_1 = self savedata_get_pap_opts( arma );
             self GiveWeapon( arma, 0, opts_1 );
         }else{
             self GiveWeapon( arma );
@@ -32,7 +32,7 @@ dar_arma_con_municion( arma, clip, stock )
     }
 }
 
-dar_armas( lista_armas )
+savedata_give_weapons( lista_armas )
 {
     // 1. Limpiar inventario
     self TakeAllWeapons();
@@ -63,13 +63,13 @@ dar_armas( lista_armas )
     // 2. Arma 1
     if( arma_primaria_1 != "none" && arma_primaria_1 != "" )
     {
-        dar_arma_con_municion( arma_primaria_1, clip_1, stock_1 );
+        savedata_give_weapon_with_ammunition( arma_primaria_1, clip_1, stock_1 );
     }
 
     // 3. Arma 2
     if( arma_primaria_2 != "none" && arma_primaria_2 != "" )
     {
-        dar_arma_con_municion( arma_primaria_2, clip_2, stock_2 );
+        savedata_give_weapon_with_ammunition( arma_primaria_2, clip_2, stock_2 );
     }
 
     // --- GESTIÓN DE MANOS ---
@@ -116,7 +116,7 @@ dar_armas( lista_armas )
     }
 }
 
-dar_tercera_arma( lista_armas )
+savedata_give_third_weapon( lista_armas )
 {
     // --- DESEMPAQUETADO ---
     arma_3  = undefined;
@@ -139,7 +139,7 @@ dar_tercera_arma( lista_armas )
         // Doble seguridad: Solo damos el arma si el paso anterior le dio el Perk
         if( self HasPerk( "specialty_additionalprimaryweapon" ) )
         {
-            dar_arma_con_municion( arma_3, clip_3, stock_3 );
+            savedata_give_weapon_with_ammunition( arma_3, clip_3, stock_3 );
             
             // Animación: Sacar el arma para que se vea
             self SwitchToWeapon( arma_3 );
@@ -148,7 +148,7 @@ dar_tercera_arma( lista_armas )
 }
 
 // Genera las opciones visuales (Camuflaje PaP + Miras aleatorias)
-get_pap_opts( weapon )
+savedata_get_pap_opts( weapon )
 {
     if( !IsDefined( self.pap_opts ) ) self.pap_opts = [];
     if( IsDefined( self.pap_opts[weapon] ) ) return self.pap_opts[weapon];
@@ -167,7 +167,7 @@ get_pap_opts( weapon )
     return self.pap_opts[weapon];
 }
 
-es_arma_mejorada( nombre_arma )
+savedata_is_upgraded_weapon( nombre_arma )
 {
     // 1. Protección por si el nombre viene vacío
     if ( !IsDefined( nombre_arma ) ) 

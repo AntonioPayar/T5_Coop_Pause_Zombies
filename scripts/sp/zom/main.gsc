@@ -2,14 +2,43 @@
 #include common_scripts\utility;
 #include maps\_zombiemode_utility;
 #include scripts\sp\zom\save_game;
-#include scripts\sp\zom\listeners\vigilador_guardado;
+#include scripts\sp\zom\listeners\save_listener;
 
-//    connect 84.127.100.46:28961
-//    3º) Useful commands / binds:
-//        - /bind f1 fast_restart
-//        - /bind f2 map_restart
-//        - /bind f3 disconnect
-//        - /bind f4 quit
+
+/*
+======================================================================
+    T5_Rejoin_Sync v1.0.1  --  System for saving/loading data when joining a co-op game in Black Ops Zombies
+    Plutonium T5
+
+    by AntonioPayar
+
+======================================================================
+
+
+
+        Install  %localappdata%\Plutonium\storage\t5\raw\scripts\sp
+
+    Zombies scripts go in sp, not a zm folder -- Black Ops 1 zombies runs
+    on the singleplayer tree. There is no mod packaging for this game:
+
+    Everything runs on the host. Nobody else needs this file.
+
+
+----------------------------------------------------------------------
+    CREDITS
+
+        AntonioPayar    author
+        Treyarch      _zombiemode.gsc
+        plutoniummod  t5-scripts, the stock script reference
+
+----------------------------------------------------------------------
+    LICENSE
+
+        MIT -- see LICENSE. Keep this header on copies.
+
+======================================================================
+*/
+
 
 init()
 {
@@ -18,11 +47,11 @@ init()
     SetDvar("player_backspeedscale", "1");
     SetDvar("player_strafespeedscale", "1");
 
-    level.savedataRoundThreshold = 2;
-    scripts\sp\zom\listeners\vigilador_guardado::savedataInitializeSession();
+    level.savedataRoundThreshold = 0;
+    scripts\sp\zom\listeners\save_listener::savedataInitializeSession();
 
     level thread onPlayerConnect();
-    level thread scripts\sp\zom\listeners\vigilador_guardado::savedataDeleteOnGameOver();
+    level thread scripts\sp\zom\listeners\save_listener::savedataDeleteOnGameOver();
 }
 
 onPlayerConnect()
@@ -36,7 +65,7 @@ onPlayerConnect()
         player FreezeControls(true);
         player SetClientDvar("cl_timeout", "3600");
         player SetClientDvar("cl_connectTimeout", "3600");
-        scripts\sp\zom\listeners\vigilador_guardado::savedataInitializePlayer(player);
+        scripts\sp\zom\listeners\save_listener::savedataInitializePlayer(player);
         player thread onPlayerSpawned();
     }
 }
@@ -56,8 +85,7 @@ onPlayerSpawned()
     wait 2;
     self FreezeControls(false);
 
-    // Mensaje de bienvenida en la esquina inferior izquierda
-    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"1.0.15"+"^3 loaded");
+    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"1.0.1"+"^3 loaded");
 
     if (!self.savedataDefaultScoreAssigned)
     {

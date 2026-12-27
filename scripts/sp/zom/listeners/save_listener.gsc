@@ -219,7 +219,7 @@ savedataLoadPlayer()
         return;
     }
 
-    savedata = scripts\sp\zom\cargar_datos_files::get_player_savedata_kino(player_name, path);
+    savedata = scripts\sp\zom\load_data_files::load_data_files(player_name, path);
     if (!IsDefined(savedata) || savedata.size < 4)
     {
         self.savedataLoadComplete = true;
@@ -236,8 +236,8 @@ savedataLoadPlayer()
     self.savedataApplied = true;
     self SetOrigin(self.savedataPosition[0]);
     self SetPlayerAngles(self.savedataPosition[1]);
-    self scripts\sp\zom\listeners\vigilador_estadisticas::aplicar_stats(self.savedataStats);
-    self scripts\sp\zom\listeners\vigilador_armas::dar_armas(self.savedataWeapons);
+    self scripts\sp\zom\listeners\listener_statistics::apply_stats(self.savedataStats);
+    self scripts\sp\zom\listeners\listener_weapons::savedata_give_weapons(self.savedataWeapons);
     self thread savedataRestorePerksAndThirdWeapon(self.savedataPerks, self.savedataWeapons);
 
     fs_remove(path);
@@ -254,8 +254,8 @@ savedataRestorePerksAndThirdWeapon(perks, weapons)
     self endon("disconnect");
     level endon("end_game");
     level endon("intermission");
-    self scripts\sp\zom\listeners\vigilador_perks::dar_perks(perks);
-    self scripts\sp\zom\listeners\vigilador_armas::dar_tercera_arma(weapons);
+    self scripts\sp\zom\listeners\listener_perks::add_perks(perks);
+    self scripts\sp\zom\listeners\listener_weapons::savedata_give_third_weapon(weapons);
 }
 
 savedataWatchPlayerSaveCommand()

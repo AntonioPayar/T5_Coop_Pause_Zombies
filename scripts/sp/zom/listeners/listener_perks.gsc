@@ -2,7 +2,7 @@
 #include common_scripts\utility;
 #include maps\_zombiemode_utility;
 
-dar_perks(lista_perks)
+add_perks(lista_perks)
 {
     jugadores = GetPlayers();
 
