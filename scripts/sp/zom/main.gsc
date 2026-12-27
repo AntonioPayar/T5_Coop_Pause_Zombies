@@ -58,7 +58,7 @@ waitForZombiesMatch()
     SetDvar("player_backspeedscale", "1");
     SetDvar("player_strafespeedscale", "1");
 
-    level.savedataRoundThreshold = 2;
+    level.savedataRoundThreshold = 0;
     level.secondsAutosaveThreshold = 10;
     scripts\sp\zom\listeners\save_listener::savedataInitializeSession();
 
@@ -97,6 +97,6 @@ onPlayerSpawned()
     wait 2;
     self FreezeControls(false);
 
-    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"0.0.1"+"^3 loaded");
+    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"0.0.3"+"^3 loaded");
 
 }

@@ -76,6 +76,7 @@ There are two ways to load the scripts. Choose one method.
 - **Automatic save:** the mod checks every 10 seconds per player. Automatic saves are allowed once the current round reaches `level.savedataRoundThreshold`.
 - **Current threshold:** `main.gsc` currently sets this to round **2**. Change that assignment if a different threshold is intended.
 - When a session starts below the threshold, the mod treats it as a new game: it skips loading and removes the connecting player's old `<playername>.txt` file.
+- Each save records the map name. A save is applied only on the same map; saves from another map (and older saves without map metadata) are left unapplied.
 - A successfully loaded save is removed after it is applied. Save again during the session if you want to create a new checkpoint.
 - On `end_game` or `intermission`, the mod attempts to remove tracked player saves and any matching save files it can enumerate.
 

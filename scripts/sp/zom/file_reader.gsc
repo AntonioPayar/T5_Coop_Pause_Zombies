@@ -180,6 +180,8 @@ parse_player_line(linea)
     resultado[1] = stats;
     resultado[2] = pos_data;
     resultado[3] = datos[8];
+    if (datos.size >= 12)
+        resultado[4] = datos[11];
     return resultado;
 }
 

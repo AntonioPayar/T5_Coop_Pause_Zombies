@@ -8,6 +8,13 @@ save_estadisticas(p, file)
     if (!IsDefined(p) || !IsDefined(file))
         return false;
 
+    map_name = GetDvar("mapname");
+    if (!IsDefined(map_name) || map_name == "")
+    {
+        Print("Savedata: could not determine the current map name.");
+        return false;
+    }
+
     player_name = p.savedataPlayerName;
     if (!IsDefined(player_name) || player_name == "")
         player_name = p.playername;
@@ -49,7 +56,7 @@ save_estadisticas(p, file)
 
     line = "LP|" + player_name + "|" + total_points + "|" + score
         + "|" + kills + "|" + downs + "|" + heads + "|" + revives
-        + "|" + character_id + "|" + position + "|" + direction;
+        + "|" + character_id + "|" + position + "|" + direction + "|" + map_name;
 
     return fs_writeline(file, line);
 }

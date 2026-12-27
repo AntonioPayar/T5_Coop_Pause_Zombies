@@ -59,11 +59,12 @@ The loader:
 1. Resolves the same player name and constructs `<name>.txt`.
 2. If `savedataSkipLoadThisSession` is true, marks loading complete, reports “New game,” and does not read a save.
 3. Requires `scr_allowFileIo == 1` and `fs_testfile(path)` to continue.
-4. Calls `load_data_files::load_data_files()` to read and validate all three data rows.
-5. Applies position and angles, statistics, weapons, and perks.
-6. Removes the file after successful application and marks loading complete.
+4. Gets the current map from `GetDvar("mapname")`.
+5. Calls `load_data_files::load_data_files()` and rejects incomplete data or saves whose stored map differs from the current map.
+6. Applies position and angles, statistics, weapons, and perks only after the map matches.
+7. Removes the file after successful application and marks loading complete.
 
-The save is therefore **single-use on successful load**. A player must save again to create another checkpoint. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player.
+The save is therefore **single-use on successful load**. A player must save again to create another checkpoint. A map-mismatched save is left untouched and is not applied. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player. Older saves without a map field are rejected rather than loaded.
 
 The function name `load_data_files` is historical. The implementation is a generic parser, but Kino is the only map tested. Do not infer cross-map compatibility from the function name or its current behavior.
 
@@ -109,10 +110,10 @@ Each file contains three pipe-delimited rows. Do not change their order, field c
 ### `LP` — player state and statistics
 
 ```text
-LP|player_name|score_total|score|kills|downs|headshots|revives|character_id|x,y,z|pitch,yaw,roll
+LP|player_name|score_total|score|kills|downs|headshots|revives|character_id|x,y,z|pitch,yaw,roll|map_name
 ```
 
-The parser requires at least 11 tokens. Position and angles are written as integer comma-separated triples and parsed back to vectors. The character/entity ID is retained in the row; the active loader currently applies the saved position and angles, not that ID.
+The parser reads the first 11 fields as before and the active save loader requires the twelfth `map_name` field to match `GetDvar("mapname")` before applying any saved state. Position and angles are written as integer comma-separated triples and parsed back to vectors. The character/entity ID is retained in the row; the active loader currently applies the saved position and angles, not that ID.
 
 ### `LPe` — perks
 
@@ -160,6 +161,7 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 3. At or above the threshold, load a valid file and verify score/statistics, position, perks, weapons, and ammunition. Confirm the file is removed after a successful load.
 4. After load completion, invoke `save_game`; verify the file contains valid `LP`, `LPe`, and `LW` rows and that each handle is closed.
 5. Wait across at least one 10-second interval below and above the threshold to verify automatic-save gating.
-6. End a match through both normal end-game and intermission paths. Verify that the cleanup logs its work and removes only validated player save files.
-7. Repeat on each target map before describing it as tested.
+6. Save on one map, then start another map with loading enabled. Verify that the saved map is reported as a mismatch, no player state is applied, and the mismatched file is not removed by the loader.
+7. End a match through both normal end-game and intermission paths. Verify that the cleanup logs its work and removes only validated player save files.
+8. Repeat on each target map before describing it as tested.
 

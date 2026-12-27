@@ -212,6 +212,14 @@ savedataLoadPlayer()
         return;
     }
 
+    current_map_name = GetDvar("mapname");
+    if (!IsDefined(current_map_name) || current_map_name == "")
+    {
+        self.savedataLoadComplete = true;
+        Print("Savedata: could not determine the current map; player data was not loaded.");
+        return;
+    }
+
     if (!fs_testfile(path))
     {
         self.savedataLoadComplete = true;
@@ -220,10 +228,19 @@ savedataLoadPlayer()
     }
 
     savedata = scripts\sp\zom\load_data_files::load_data_files(player_name, path);
-    if (!IsDefined(savedata) || savedata.size < 4)
+    if (!IsDefined(savedata) || savedata.size < 5)
     {
         self.savedataLoadComplete = true;
-        Print("Savedata: incomplete or invalid save file " + path + ".");
+        Print("Savedata: incomplete, invalid, or missing map data in " + path + ".");
+        return;
+    }
+
+    if (savedata[4] != current_map_name)
+    {
+        self.savedataLoadComplete = true;
+        self iPrintLn("^1Savegame belongs to another map; it was not loaded.");
+        Print("Savedata: map mismatch in " + path + " (saved: " + savedata[4]
+            + ", current: " + current_map_name + "); file was not loaded or removed.");
         return;
     }
 

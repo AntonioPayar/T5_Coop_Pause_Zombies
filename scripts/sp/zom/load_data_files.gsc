@@ -24,6 +24,7 @@ load_data_files(target_player_name, filename)
     perks = [];
     weapons = [];
     position = [];
+    map_name = "";
     has_stats = false;
     has_perks = false;
     has_weapons = false;
@@ -35,10 +36,11 @@ load_data_files(target_player_name, filename)
             break;
 
         player_data = scripts\sp\zom\file_reader::parse_player_line(line);
-        if (player_data.size >= 4 && player_data[0] == target_player_name)
+        if (player_data.size >= 5 && player_data[0] == target_player_name)
         {
             stats = player_data[1];
             position = player_data[2];
+            map_name = player_data[4];
             has_stats = true;
         }
 
@@ -67,6 +69,7 @@ load_data_files(target_player_name, filename)
     savedata[1] = perks;
     savedata[2] = weapons;
     savedata[3] = position;
+    savedata[4] = map_name;
 
     return savedata;
 }
