@@ -36,6 +36,7 @@ savedataInitializePlayer(player)
 savedataInitializeSession()
 {
     level.savedataFilePaths = [];
+    level.savedataCache = [];
     level.savedataStartupCleanupComplete = true;
     level.savedataSkipLoadThisSession = false;
     level.savedataAutosaveActivated = false;
@@ -53,12 +54,16 @@ savedataInitializeSession()
 savedataDeleteOnGameOver()
 {
     level waittill_any("end_game", "intermission");
+    level.savedataCache = [];
     savedataDeleteAllPlayerSaveFiles("after game over");
 }
 
 savedataDeletePlayerFileOnStartup(player_name)
 {
     path = player_name + ".txt";
+    map_name = GetDvar("mapname");
+    if (IsDefined(map_name) && map_name != "")
+        savedataClearMemorySnapshot(map_name, player_name);
 
     if (GetDvarInt("scr_allowFileIo") != 1)
     {
@@ -205,13 +210,6 @@ savedataLoadPlayer()
         return;
     }
 
-    if (GetDvarInt("scr_allowFileIo") != 1)
-    {
-        self.savedataLoadComplete = true;
-        Print("Savedata: scr_allowFileIo is disabled; player data was not loaded.");
-        return;
-    }
-
     current_map_name = GetDvar("mapname");
     if (!IsDefined(current_map_name) || current_map_name == "")
     {
@@ -220,28 +218,62 @@ savedataLoadPlayer()
         return;
     }
 
-    if (!fs_testfile(path))
-    {
-        self.savedataLoadComplete = true;
-        self iPrintLn("^3" + player_name + "^1 dont have savegame");
-        return;
-    }
+    savedata_from_memory = false;
+    savedata = savedataGetMemorySnapshot(current_map_name, player_name);
+    if (IsDefined(savedata) && savedata.size >= 5)
+        savedata_from_memory = true;
 
-    savedata = scripts\sp\zom\load_data_files::load_data_files(player_name, path);
     if (!IsDefined(savedata) || savedata.size < 5)
     {
-        self.savedataLoadComplete = true;
-        Print("Savedata: incomplete, invalid, or missing map data in " + path + ".");
-        return;
-    }
+        if (GetDvarInt("scr_allowFileIo") != 1)
+        {
+            self.savedataLoadComplete = true;
+            Print("Savedata: file I/O is disabled and no in-memory player data was found.");
+            return;
+        }
 
-    if (savedata[4] != current_map_name)
-    {
-        self.savedataLoadComplete = true;
-        self iPrintLn("^1Savegame belongs to another map; it was not loaded.");
-        Print("Savedata: map mismatch in " + path + " (saved: " + savedata[4]
-            + ", current: " + current_map_name + "); file was not loaded or removed.");
-        return;
+        if (!fs_testfile(path))
+        {
+            self.savedataLoadComplete = true;
+            self iPrintLn("^3" + player_name + "^1 dont have savegame");
+            return;
+        }
+
+        saved_player_name = savedataReadPlayerName(path);
+        if (!IsDefined(saved_player_name) || saved_player_name == "")
+        {
+            self.savedataLoadComplete = true;
+            Print("Savedata: could not read a valid player name from " + path + ".");
+            return;
+        }
+
+        if (saved_player_name != player_name)
+        {
+            self.savedataLoadComplete = true;
+            self iPrintLn("^1Savegame belongs to another player; it was not loaded.");
+            Print("Savedata: player mismatch in " + path + " (saved: " + saved_player_name
+                + ", current: " + player_name + "); file was not loaded or removed.");
+            return;
+        }
+
+        savedata = scripts\sp\zom\load_data_files::load_data_files(player_name, path);
+        if (!IsDefined(savedata) || savedata.size < 5)
+        {
+            self.savedataLoadComplete = true;
+            Print("Savedata: incomplete, invalid, or missing map data in " + path + ".");
+            return;
+        }
+
+        if (savedata[4] != current_map_name)
+        {
+            self.savedataLoadComplete = true;
+            self iPrintLn("^1Savegame belongs to another map; it was not loaded.");
+            Print("Savedata: map mismatch in " + path + " (saved: " + savedata[4]
+                + ", current: " + current_map_name + "); file was not loaded or removed.");
+            return;
+        }
+
+        savedataStoreMemorySnapshot(current_map_name, player_name, savedata);
     }
 
     self.savedataStats = savedata[0];
@@ -257,13 +289,97 @@ savedataLoadPlayer()
     self scripts\sp\zom\listeners\listener_weapons::savedata_give_weapons(self.savedataWeapons);
     self thread savedataRestorePerksAndThirdWeapon(self.savedataPerks, self.savedataWeapons);
 
-    fs_remove(path);
-    if (fs_testfile(path))
-        Print("Savedata: could not remove loaded file " + path + ".");
-    else
-        Print("Savedata: removed loaded file " + path + ".");
+    if (!savedata_from_memory)
+    {
+        fs_remove(path);
+        if (fs_testfile(path))
+            Print("Savedata: could not remove loaded file " + path + ".");
+        else
+            Print("Savedata: removed loaded file " + path + ".");
+    }
 
     self.savedataLoadComplete = true;
+}
+
+savedataReadPlayerName(path)
+{
+    file = fs_fopen(path, "read");
+    if (file == 0)
+        return "";
+
+    first_line = fs_readline(file);
+    fs_fclose(file);
+    if (!IsDefined(first_line))
+        return "";
+
+    player_data = StrTok(first_line, "|");
+    if (!IsDefined(player_data) || player_data.size < 2 || player_data[0] != "LP")
+        return "";
+
+    return player_data[1];
+}
+
+savedataGetMemorySnapshot(map_name, player_name)
+{
+    if (!IsDefined(level.savedataCache))
+        return [];
+
+    map_cache = level.savedataCache[map_name];
+    if (!IsDefined(map_cache))
+        return [];
+
+    cache_entry = map_cache[player_name];
+    if (!IsDefined(cache_entry) || cache_entry.size < 3)
+        return [];
+
+    if (cache_entry[0] != player_name || cache_entry[1] != map_name)
+        return [];
+
+    savedata = cache_entry[2];
+    if (!IsDefined(savedata) || savedata.size < 5 || savedata[4] != map_name)
+        return [];
+
+    return savedata;
+}
+
+savedataStoreMemorySnapshot(map_name, player_name, savedata)
+{
+    if (!IsDefined(map_name) || map_name == ""
+        || !IsDefined(player_name) || player_name == ""
+        || !IsDefined(savedata) || savedata.size < 5
+        || savedata[4] != map_name)
+    {
+        Print("Savedata: refusing to cache invalid in-memory player data.");
+        return false;
+    }
+
+    if (!IsDefined(level.savedataCache))
+        level.savedataCache = [];
+
+    map_cache = level.savedataCache[map_name];
+    if (!IsDefined(map_cache))
+        map_cache = [];
+
+    cache_entry = [];
+    cache_entry[0] = player_name;
+    cache_entry[1] = map_name;
+    cache_entry[2] = savedata;
+    map_cache[player_name] = cache_entry;
+    level.savedataCache[map_name] = map_cache;
+    return true;
+}
+
+savedataClearMemorySnapshot(map_name, player_name)
+{
+    if (!IsDefined(level.savedataCache))
+        return;
+
+    map_cache = level.savedataCache[map_name];
+    if (!IsDefined(map_cache))
+        return;
+
+    map_cache[player_name] = [];
+    level.savedataCache[map_name] = map_cache;
 }
 
 savedataRestorePerksAndThirdWeapon(perks, weapons)
@@ -378,6 +494,21 @@ savedataSavePlayer(player, announce)
     }
 
     fs_fclose(file);
+
+    current_map_name = GetDvar("mapname");
+    savedata = scripts\sp\zom\load_data_files::load_data_files(player_name, path);
+    if (IsDefined(current_map_name) && current_map_name != ""
+        && IsDefined(savedata) && savedata.size >= 5
+        && savedata[4] == current_map_name
+        && savedataReadPlayerName(path) == player_name)
+    {
+        savedataStoreMemorySnapshot(current_map_name, player_name, savedata);
+    }
+    else
+    {
+        Print("Savedata: file save succeeded, but its in-memory snapshot could not be refreshed.");
+    }
+
     if (announce)
     {
         Print("Savedata written to scriptdata/" + path);

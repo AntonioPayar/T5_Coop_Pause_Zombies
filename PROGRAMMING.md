@@ -30,7 +30,7 @@ All runtime GSC code is under `scripts\sp\zom\`.
 3. Calls `savedataInitializeSession()` once to decide whether this session should load old data.
 4. Starts one level-level connection listener and one level-level game-over cleanup listener.
 
-`savedataInitializeSession()` clears the tracked save-path array and resets the session flags. It uses `level.round_number` when defined and otherwise treats the round as 1. If the starting round is less than the threshold, it sets `level.savedataSkipLoadThisSession = true`; otherwise loading remains enabled.
+`savedataInitializeSession()` clears the tracked save-path array and in-memory snapshot cache, then resets the session flags. It uses `level.round_number` when defined and otherwise treats the round as 1. If the starting round is less than the threshold, it sets `level.savedataSkipLoadThisSession = true`; otherwise loading remains enabled.
 
 **Important current configuration:** the checked-in threshold is **2**, not 10. The authoritative assignment is in `main.gsc`. Change it there if the intended policy changes; both fresh-game cleanup and automatic-save eligibility depend on it.
 
@@ -59,12 +59,13 @@ The loader:
 1. Resolves the same player name and constructs `<name>.txt`.
 2. If `savedataSkipLoadThisSession` is true, marks loading complete, reports “New game,” and does not read a save.
 3. Requires `scr_allowFileIo == 1` and `fs_testfile(path)` to continue.
-4. Gets the current map from `GetDvar("mapname")`.
-5. Calls `load_data_files::load_data_files()` and rejects incomplete data or saves whose stored map differs from the current map.
-6. Applies position and angles, statistics, weapons, and perks only after the map matches.
-7. Removes the file after successful application and marks loading complete.
+4. Gets the current map from `GetDvar("mapname")` and checks `level.savedataCache[map_name][player_name]`.
+5. On a cache miss, requires file I/O, reads the `LP` header, verifies its stored player name matches the connected player's resolved name, then parses the file.
+6. Rejects incomplete data or snapshots whose stored map differs from the current map.
+7. Stores a validated disk snapshot in the in-memory cache, then applies position and angles, statistics, weapons, and perks.
+8. Removes the disk file after successful application when the snapshot came from disk. A cache hit is not removed and marks loading complete.
 
-The save is therefore **single-use on successful load**. A player must save again to create another checkpoint. A map-mismatched save is left untouched and is not applied. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player. Older saves without a map field are rejected rather than loaded.
+The disk file is consumed after a successful disk load, but the validated in-memory snapshot remains available for reconnects during the current level session. A player- or map-mismatched save is left untouched and is not applied. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player. Older saves without a map field are rejected rather than loaded. The cache is initialized with the save system and is not durable across a server/process restart or a script-level reset.
 
 The function name `load_data_files` is historical. The implementation is a generic parser, but Kino is the only map tested. Do not infer cross-map compatibility from the function name or its current behavior.
 
@@ -88,7 +89,9 @@ Only then does it call `savedataSavePlayer(player, false)`. Immediately before t
 
 ### File handling and failure behavior
 
-`savedataSavePlayer()` requires file I/O to be enabled and a valid player entity. It opens `<playername>.txt` in `"write"` mode, writes all three rows, and closes the handle. Each failed row write closes the handle and returns failure; a failed open is reported and does not masquerade as success.
+`savedataSavePlayer()` requires file I/O to be enabled and a valid player entity. It opens `<playername>.txt` in `"write"` mode, writes all three rows, and closes the handle. Each failed row write closes the handle and returns failure; a failed open is reported and does not masquerade as success. After a successful write, the script reads and validates the saved rows through the existing loader and updates `level.savedataCache[map_name][player_name]`. If the file write succeeds but the cache refresh fails, the disk save remains valid and a diagnostic is printed.
+
+The cache stores the parsed snapshot rather than a serialized text blob. Its entry includes the player name, map name, and parsed data. The map and player are both checked on cache lookup. Manual and periodic saves refresh the cache; a disk-loaded snapshot is cached before the file is consumed. The cache is deliberately cleared at session initialization and game-over cleanup. It adds no threads and is not a substitute for the disk save: data not yet captured by a successful save can be up to one autosave interval out of date.
 
 The storage API uses paths relative to Plutonium's script-data area. A save is named after the player's resolved name, so changing a player name can make the old file inaccessible under the new name. The GUID fallback is only used when the player name is unavailable.
 
@@ -163,5 +166,8 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 5. Wait across at least one 10-second interval below and above the threshold to verify automatic-save gating.
 6. Save on one map, then start another map with loading enabled. Verify that the saved map is reported as a mismatch, no player state is applied, and the mismatched file is not removed by the loader.
 7. End a match through both normal end-game and intermission paths. Verify that the cleanup logs its work and removes only validated player save files.
-8. Repeat on each target map before describing it as tested.
+8. Load a valid disk save, confirm the file is consumed, then reconnect during the same session and verify the snapshot is restored from memory.
+9. Save again and confirm both manual and periodic saves refresh the memory snapshot.
+10. Restart the server or map and verify behavior falls back to the disk file because the memory cache does not persist.
+11. Repeat on each target map before describing it as tested.
 

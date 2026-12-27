@@ -97,6 +97,6 @@ onPlayerSpawned()
     wait 2;
     self FreezeControls(false);
 
-    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"0.0.3"+"^3 loaded");
+    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"0.0.4"+"^3 loaded");
 
 }
