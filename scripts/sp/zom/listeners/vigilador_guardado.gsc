@@ -9,6 +9,9 @@ savedataInitializePlayer(player)
         player.savedataPlayerName = "" + player GetGuid();
 
     path = player.savedataPlayerName + ".txt";
+    if (level.savedataSkipLoadThisSession)
+        savedataDeletePlayerFileOnStartup(player.savedataPlayerName);
+
     path_registered = false;
     for (i = 0; i < level.savedataFilePaths.size; i++)
     {
@@ -45,9 +48,6 @@ savedataInitializeSession()
         return;
 
     level.savedataSkipLoadThisSession = true;
-    level.savedataStartupCleanupComplete = false;
-
-    level thread savedataDeleteOldFilesOnStart();
 }
 
 savedataDeleteOnGameOver()
@@ -56,40 +56,40 @@ savedataDeleteOnGameOver()
     savedataDeleteAllPlayerSaveFiles("after game over");
 }
 
-savedataDeleteOldFilesOnStart()
+savedataDeletePlayerFileOnStartup(player_name)
 {
+    path = player_name + ".txt";
+
     if (GetDvarInt("scr_allowFileIo") != 1)
     {
-        Print("Savedata: scr_allowFileIo is disabled; startup cleanup was skipped.");
-        level.savedataStartupCleanupComplete = true;
+        savedataCleanupLog("scr_allowFileIo is disabled; cleanup skipped.");
         return;
     }
 
-    old_files = fs_listfiles("*.txt");
-    if (!IsDefined(old_files))
+    if (!fs_testfile(path))
     {
-        Print("Savedata: could not list old save files at startup.");
-        level.savedataStartupCleanupComplete = true;
+        savedataCleanupLog("player save does not exist: " + path);
         return;
     }
 
-    Print("Savedata: found " + old_files.size + " .txt file(s) during startup cleanup.");
-    removed_count = 0;
-    for (i = 0; i < old_files.size; i++)
+    savedataCleanupLog("found player save: " + path);
+    savedataCleanupLog("calling fs_remove: " + path);
+    fs_remove(path);
+    if (fs_testfile(path))
     {
-        if (savedataRemoveFileIfOwned(old_files[i], "at startup below round " + level.savedataRoundThreshold))
-            removed_count++;
+        savedataCleanupLog("fs_remove returned but file still exists: " + path);
     }
-
-    Print("Savedata: startup cleanup removed " + removed_count + " old player save file(s).");
-    level.savedataStartupCleanupComplete = true;
+    else
+    {
+        savedataCleanupLog("removed and verified: " + path);
+    }
 }
 
 savedataDeleteAllPlayerSaveFiles(reason)
 {
     if (GetDvarInt("scr_allowFileIo") != 1)
     {
-        Print("Savedata: scr_allowFileIo is disabled; save files were not removed " + reason + ".");
+        savedataCleanupLog("scr_allowFileIo is disabled; cleanup skipped.");
         return;
     }
 
@@ -103,6 +103,7 @@ savedataDeleteAllPlayerSaveFiles(reason)
     files = fs_listfiles("*.txt");
     if (IsDefined(files))
     {
+        savedataCleanupLog("fs_listfiles found " + files.size + " .txt file(s).");
         for (i = 0; i < files.size; i++)
         {
             if (savedataRemoveFileIfOwned(files[i], reason))
@@ -111,46 +112,64 @@ savedataDeleteAllPlayerSaveFiles(reason)
     }
     else
     {
-        Print("Savedata: could not list save files during cleanup " + reason + ".");
+        savedataCleanupLog("fs_listfiles returned undefined.");
     }
 
-    Print("Savedata: removed " + removed_count + " player save file(s) " + reason + ".");
+    savedataCleanupLog("cleanup removed " + removed_count + " file(s).");
+}
+
+savedataCleanupLog(message)
+{
+    LogPrint("Savedata cleanup: " + message + "\n");
 }
 
 savedataRemoveFileIfOwned(path, reason)
 {
     if (!fs_testfile(path))
+    {
+        savedataCleanupLog("file not found: " + path);
         return false;
+    }
+
+    savedataCleanupLog("found candidate: " + path);
 
     file = fs_fopen(path, "read");
     if (file == 0)
     {
-        Print("Savedata: could not inspect " + path + " during cleanup " + reason + ".");
+        savedataCleanupLog("could not open candidate: " + path);
         return false;
     }
 
     first_line = fs_readline(file);
     fs_fclose(file);
     if (!IsDefined(first_line))
+    {
+        savedataCleanupLog("closed candidate with no readable first line: " + path);
         return false;
+    }
 
     line_data = StrTok(first_line, "|");
     if (!IsDefined(line_data) || line_data.size < 11 || line_data[0] != "LP")
+    {
+        savedataCleanupLog("skipped; first line is not a valid LP record: " + path);
         return false;
+    }
 
     if (path != line_data[1] + ".txt")
     {
-        Print("Savedata: skipped " + path + "; it does not match the player name in its LP record.");
+        savedataCleanupLog("skipped; filename does not match LP player name: " + path);
         return false;
     }
 
+    savedataCleanupLog("calling fs_remove: " + path + " (" + reason + ")");
     fs_remove(path);
     if (fs_testfile(path))
     {
-        Print("Savedata: could not remove " + path + " during cleanup " + reason + ".");
+        savedataCleanupLog("fs_remove returned but file still exists: " + path);
         return false;
     }
 
+    savedataCleanupLog("removed and verified: " + path);
     return true;
 }
 
@@ -182,7 +201,7 @@ savedataLoadPlayer()
     {
         self.savedataHasSavegame = false;
         self.savedataLoadComplete = true;
-        self iPrintLn("^3New game: old save ignored");
+        self iPrintLn("^3New game");
         return;
     }
 

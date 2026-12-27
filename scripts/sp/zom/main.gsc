@@ -18,7 +18,7 @@ init()
     SetDvar("player_backspeedscale", "1");
     SetDvar("player_strafespeedscale", "1");
 
-    level.savedataRoundThreshold = 10;
+    level.savedataRoundThreshold = 2;
     scripts\sp\zom\listeners\vigilador_guardado::savedataInitializeSession();
 
     level thread onPlayerConnect();
@@ -36,8 +36,8 @@ onPlayerConnect()
         player FreezeControls(true);
         player SetClientDvar("cl_timeout", "3600");
         player SetClientDvar("cl_connectTimeout", "3600");
-        player thread onPlayerSpawned();
         scripts\sp\zom\listeners\vigilador_guardado::savedataInitializePlayer(player);
+        player thread onPlayerSpawned();
     }
 }
 
@@ -57,7 +57,7 @@ onPlayerSpawned()
     self FreezeControls(false);
 
     // Mensaje de bienvenida en la esquina inferior izquierda
-    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"1.0.12"+"^3 loaded");
+    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"1.0.15"+"^3 loaded");
 
     if (!self.savedataDefaultScoreAssigned)
     {
