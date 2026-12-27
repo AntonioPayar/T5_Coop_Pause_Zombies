@@ -7,7 +7,7 @@
 
 /*
 ======================================================================
-    T5_Rejoin_Sync v1.0.1  --  System for saving/loading data when joining a co-op game in Black Ops Zombies
+    T5_Rejoin_Sync v0.0.1  --  System for saving/loading data when joining a co-op game in Black Ops Zombies
     Plutonium T5
 
     by AntonioPayar
@@ -42,12 +42,24 @@
 
 init()
 {
+    level thread waitForZombiesMatch();
+}
+
+waitForZombiesMatch()
+{
+    level endon("end_game");
+
+    while (!isDefined(level.flag) ||
+           !isDefined(level.flag["begin_spawning"]))
+        wait 0.1;
+
     SetDvar("sv_timeout", "1800");
     SetDvar("sv_connectTimeout", "1800");
     SetDvar("player_backspeedscale", "1");
     SetDvar("player_strafespeedscale", "1");
 
-    level.savedataRoundThreshold = 0;
+    level.savedataRoundThreshold = 2;
+    level.secondsAutosaveThreshold = 10;
     scripts\sp\zom\listeners\save_listener::savedataInitializeSession();
 
     level thread onPlayerConnect();
@@ -85,12 +97,6 @@ onPlayerSpawned()
     wait 2;
     self FreezeControls(false);
 
-    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"1.0.1"+"^3 loaded");
+    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"0.0.1"+"^3 loaded");
 
-    if (!self.savedataDefaultScoreAssigned)
-    {
-        if (!self.savedataHasSavegame)
-            self.score = 11000;
-        self.savedataDefaultScoreAssigned = true;
-    }
 }

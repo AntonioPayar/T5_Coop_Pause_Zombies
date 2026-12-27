@@ -19,6 +19,10 @@ The current GSC files do not register a custom pause key or implement a separate
 
 ## Installation
 
+There are two ways to load the scripts. Choose one method.
+
+### Option 1: Mod folder
+
 1. Close T5 and stop any running server.
 2. Copy the complete `T5_Coop_Pause_Zombies` folder into:
 
@@ -27,12 +31,7 @@ The current GSC files do not register a custom pause key or implement a separate
    ```
 
    Keep the existing `scripts\sp\zom\...` directory structure intact.
-3. Enable the mod using the T5 mod selector or your server's existing mod configuration. For a server configuration that sets the mod explicitly, use:
-
-   ```text
-   set fs_game "mods/T5_Coop_Pause_Zombies"
-   ```
-
+3. Enable the mod using your existing T5/server configuration.
 4. Enable script file I/O. The scripts skip save/load operations unless this dvar is enabled:
 
    ```text
@@ -41,6 +40,35 @@ The current GSC files do not register a custom pause key or implement a separate
 
    Put the setting in the server configuration if it must persist across restarts.
 5. Start a T5 Zombies map. Kino der Toten is commonly launched as `zombie_theater`.
+
+### Option 2: Single GSC in the raw scripts folder
+
+1. Close T5 and stop any running server.
+2. Download `T5_Rejoin_Sync.gsc` from the project's GitHub Release. You only
+   need that file; there is no need to download the repository or run Python.
+3. Copy the downloaded file to:
+
+   ```text
+   %LOCALAPPDATA%\Plutonium\storage\t5\raw\scripts\sp
+   ```
+
+4. If save/load is needed, enable script file I/O:
+
+   ```text
+   set scr_allowFileIo 1
+   ```
+
+5. Start a private match ( ZOMBIES->ONLINE->PRIVATE MATCH ) on the map of your choice
+
+6. When starting the game, a message should appear in the top-left corner stating "Mod Coop Pause Zombies loaded."
+
+
+> [!WARNING]
+> SHA-256 checksum for `T5_Rejoin_Sync.gsc`, version **1.0.1**:
+> `aff79155a1974e5b37a931ac712c0918a10a70a8a6b098e4d9315ff1e646f476  T5_Rejoin_Sync.gsc`
+>
+> Verify the downloaded file's checksum before installing it. Update this value
+> when publishing a release with a different GSC.
 
 ## Using saves
 

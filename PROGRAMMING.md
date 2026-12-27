@@ -23,10 +23,10 @@ All runtime GSC code is under `scripts\sp\zom\`.
 
 ### Map initialization
 
-`main::init()`:
+`main::init()` starts `waitForZombiesMatch()`. That worker waits for the map's `begin_spawning` flag before initializing the save system. It then:
 
 1. Sets server timeout values and player backward/strafe speed scales.
-2. Sets `level.savedataRoundThreshold = 2`.
+2. Sets `level.savedataRoundThreshold = 2` and `level.secondsAutosaveThreshold = 10`.
 3. Calls `savedataInitializeSession()` once to decide whether this session should load old data.
 4. Starts one level-level connection listener and one level-level game-over cleanup listener.
 
@@ -83,7 +83,7 @@ Manual saves are **not gated by the round threshold**. This differs from automat
 - The session startup-cleanup flag is true.
 - `level.round_number` is defined and at least `level.savedataRoundThreshold`.
 
-Only then does it call `savedataSavePlayer(player, false)`. The interval is per player and begins when that player's listener starts; it is not a single synchronized level-wide timer.
+Only then does it call `savedataSavePlayer(player, false)`. Immediately before the first eligible automatic save attempt, the first ready player sets `level.savedataAutosaveActivated` and broadcasts `Autosave activated` to connected players. The message appears once per session and only when `scr_allowFileIo` is enabled. The interval is per player and begins when that player's listener starts; it is not a single synchronized level-wide timer, so the first autosave can be delayed by up to one interval after the threshold is reached.
 
 ### File handling and failure behavior
 

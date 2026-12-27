@@ -27,7 +27,6 @@ savedataInitializePlayer(player)
     player.savedataLoadComplete = false;
     player.savedataHasSavegame = false;
     player.savedataApplied = false;
-    player.savedataDefaultScoreAssigned = false;
 
     player thread savedataWatchPlayerSpawned();
     player thread savedataWatchPlayerSaveCommand();
@@ -39,6 +38,7 @@ savedataInitializeSession()
     level.savedataFilePaths = [];
     level.savedataStartupCleanupComplete = true;
     level.savedataSkipLoadThisSession = false;
+    level.savedataAutosaveActivated = false;
 
     round_number = 1;
     if (IsDefined(level.round_number))
@@ -287,13 +287,19 @@ savedataWatchPeriodicSave()
 
     for (;;)
     {
-        wait 10;
+        wait level.secondsAutosaveThreshold;
         if (!IsDefined(self.savedataLoadComplete) || !self.savedataLoadComplete
             || !level.savedataStartupCleanupComplete)
             continue;
 
         if (!IsDefined(level.round_number) || level.round_number < level.savedataRoundThreshold)
             continue;
+
+        if (!level.savedataAutosaveActivated && GetDvarInt("scr_allowFileIo") == 1)
+        {
+            level.savedataAutosaveActivated = true;
+            iPrintLn("^2Autosave activated");
+        }
 
         savedataSavePlayer(self, false);
     }
