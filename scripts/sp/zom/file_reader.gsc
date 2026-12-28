@@ -12,20 +12,216 @@ parse_weapons_line(linea)
     if (datos.size == 0 || datos[0] != "LW")
         return [];
 
-    if (datos.size < 16)
+    armas = [];
+    for (i = 0; i < 21; i++)
+        armas[i] = "none";
+
+    armas[20] = "0";
+    armas[6] = "0";
+    armas[7] = "0";
+    armas[8] = "0";
+    armas[9] = "0";
+    armas[10] = "0";
+    armas[11] = "0";
+    armas[12] = "0";
+    armas[13] = "0";
+    armas[14] = "0";
+    armas[16] = "0";
+    armas[17] = "0";
+    armas[18] = "0";
+    armas[19] = "0";
+
+    if (datos.size >= 22)
     {
-        Print("ERROR FORMATO ARMAS: Línea LW incompleta.");
+        for (i = 0; i < 6; i++)
+            armas[i] = datos[i + 2];
+
+        armas[6] = datos[8];
+        armas[7] = datos[9];
+        armas[8] = datos[10];
+        armas[9] = datos[11];
+        armas[10] = datos[12];
+        armas[11] = datos[13];
+        armas[12] = datos[14];
+        armas[13] = datos[15];
+        armas[14] = datos[16];
+        armas[15] = datos[17];
+        armas[16] = datos[18];
+        armas[17] = datos[19];
+        armas[18] = datos[20];
+        armas[19] = datos[21];
+        armas[20] = "1";
+    }
+    else if (datos.size == 19)
+    {
+        for (i = 0; i < 6; i++)
+            armas[i] = datos[i + 2];
+
+        armas[6] = datos[8];
+        armas[7] = datos[9];
+        armas[10] = datos[11];
+        armas[11] = datos[12];
+        armas[14] = datos[14];
+        armas[15] = datos[15];
+        armas[16] = datos[16];
+        armas[17] = datos[17];
+
+        if (datos[10] != "0" || datos[13] != "0" || datos[18] != "0")
+            LogPrint("Savedata LW legacy accessory totals cannot be split: player="
+                + datos[1] + "\n");
+    }
+    else if (datos.size == 16)
+    {
+        for (i = 0; i < 6; i++)
+            armas[i] = datos[i + 2];
+
+        armas[6] = datos[8];
+        armas[7] = datos[9];
+        armas[10] = datos[10];
+        armas[11] = datos[11];
+        armas[14] = datos[12];
+        armas[15] = datos[13];
+        armas[16] = datos[14];
+        armas[17] = datos[15];
+    }
+    else
+    {
+        Print("ERROR FORMATO ARMAS: Línea LW incompleta o de formato desconocido.");
         return [];
     }
 
-    armas = [];
-    for (i = 0; i < 14; i++)
-        armas[i] = datos[i + 2];
+    if (armas[0] == "0")
+        armas[0] = "none";
+    if (armas[1] == "0")
+        armas[1] = "none";
+    if (armas[15] == "0")
+        armas[15] = "none";
+
+    if (datos.size < 22)
+        armas = savedata_normalize_legacy_attached_weapon(armas);
+
+    numeric_indexes = [];
+    numeric_indexes[0] = 6;
+    numeric_indexes[1] = 7;
+    numeric_indexes[2] = 8;
+    numeric_indexes[3] = 9;
+    numeric_indexes[4] = 10;
+    numeric_indexes[5] = 11;
+    numeric_indexes[6] = 12;
+    numeric_indexes[7] = 13;
+    numeric_indexes[8] = 14;
+    numeric_indexes[9] = 16;
+    numeric_indexes[10] = 17;
+    numeric_indexes[11] = 18;
+    numeric_indexes[12] = 19;
+
+    for (i = 0; i < numeric_indexes.size; i++)
+    {
+        index = numeric_indexes[i];
+        if (!IsDefined(armas[index]) || armas[index] == "none" || armas[index] == "")
+            armas[index] = "0";
+    }
+
+    LogPrint("Savedata LW parsed: player=" + datos[1]
+        + " tokens=" + datos.size
+        + " weapon1=" + armas[0]
+        + " weapon2=" + armas[1]
+        + " weapon3=" + armas[15]
+        + " clip3=" + armas[16]
+        + " stock3=" + armas[17] + "\n");
 
     resultado = [];
     resultado[0] = datos[1];
     resultado[1] = armas;
     return resultado;
+}
+
+savedata_normalize_legacy_attached_weapon(armas)
+{
+    if (armas[0] != "none" && armas[1] != "none")
+    {
+        first_alt = "none";
+        second_alt = "none";
+        if (armas[0] != "")
+            first_alt = weaponAltWeaponName(armas[0]);
+        if (armas[1] != "")
+            second_alt = weaponAltWeaponName(armas[1]);
+
+        if (IsDefined(first_alt) && first_alt == armas[1])
+        {
+            alt_clip = armas[10];
+            alt_stock = armas[11];
+            weapon_3 = armas[15];
+            clip_3 = armas[16];
+            stock_3 = armas[17];
+
+            armas[1] = weapon_3;
+            armas[10] = clip_3;
+            armas[11] = stock_3;
+            armas[8] = alt_clip;
+            armas[9] = alt_stock;
+            armas[12] = "0";
+            armas[13] = "0";
+            armas[15] = "none";
+            armas[16] = "0";
+            armas[17] = "0";
+            armas[20] = "1";
+        }
+        else if (IsDefined(second_alt) && second_alt == armas[0])
+        {
+            alt_clip = armas[6];
+            alt_stock = armas[7];
+            weapon_3 = armas[15];
+            clip_3 = armas[16];
+            stock_3 = armas[17];
+
+            armas[0] = armas[1];
+            armas[6] = armas[10];
+            armas[7] = armas[11];
+            armas[8] = alt_clip;
+            armas[9] = alt_stock;
+            armas[1] = weapon_3;
+            armas[10] = clip_3;
+            armas[11] = stock_3;
+            armas[12] = "0";
+            armas[13] = "0";
+            armas[15] = "none";
+            armas[16] = "0";
+            armas[17] = "0";
+            armas[20] = "1";
+        }
+    }
+
+    if (armas[15] != "none")
+    {
+        first_alt = "none";
+        second_alt = "none";
+        if (armas[0] != "none" && armas[0] != "")
+            first_alt = weaponAltWeaponName(armas[0]);
+        if (armas[1] != "none" && armas[1] != "")
+            second_alt = weaponAltWeaponName(armas[1]);
+
+        if (IsDefined(first_alt) && first_alt == armas[15])
+        {
+            armas[8] = armas[16];
+            armas[9] = armas[17];
+            armas[15] = "none";
+            armas[16] = "0";
+            armas[17] = "0";
+            armas[20] = "1";
+        }
+        else if (IsDefined(second_alt) && second_alt == armas[15])
+        {
+            armas[12] = armas[16];
+            armas[13] = armas[17];
+            armas[15] = "none";
+            armas[16] = "0";
+            armas[17] = "0";
+            armas[20] = "1";
+        }
+    }
+
+    return armas;
 }
 
 init_weapons_cache()

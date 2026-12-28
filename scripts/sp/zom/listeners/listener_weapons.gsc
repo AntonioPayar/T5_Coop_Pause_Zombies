@@ -4,6 +4,29 @@
 
 #include maps\_zombiemode_claymore;
 
+savedata_log_weapon_inventory(stage)
+{
+    player_name = "unknown";
+    if (IsDefined(self.savedataPlayerName) && self.savedataPlayerName != "")
+        player_name = self.savedataPlayerName;
+    else if (IsDefined(self.playername) && self.playername != "")
+        player_name = self.playername;
+
+    weapon_list = self GetWeaponsList();
+    weapon_names = "";
+    for (i = 0; i < weapon_list.size; i++)
+    {
+        if (i > 0)
+            weapon_names = weapon_names + ",";
+        weapon_names = weapon_names + weapon_list[i];
+    }
+
+    LogPrint("Savedata inventory stage=" + stage
+        + " player=" + player_name
+        + " count=" + weapon_list.size
+        + " weapons=" + weapon_names + "\n");
+}
+
 // ==============================================================================
 // FUNCIÓN HELPER
 // ==============================================================================
@@ -29,16 +52,20 @@ savedata_give_weapon_with_ammunition( arma, clip, stock )
         {
             self GiveMaxAmmo( arma ); // Fallback: Llenar si no hay datos
         }
+
     }
 }
 
 savedata_give_weapons( lista_armas )
 {
+    self savedata_log_weapon_inventory("before_take_all");
+
     // 1. Limpiar inventario
     self TakeAllWeapons();
+    self savedata_log_weapon_inventory("after_take_all");
 
     // ---------------------------------------------
-    // A. DESEMPAQUETAR DATOS (Indices 0-13)
+    // A. DESEMPAQUETAR DATOS
     // ---------------------------------------------
     
     // Armas básicas y equipo
@@ -49,12 +76,12 @@ savedata_give_weapons( lista_armas )
     mina_trampa     = lista_armas[4];
     cuchillo_melee  = lista_armas[5];
 
-    // Munición Armas 1 y 2
-    clip_1 = int(lista_armas[6]); 
+    // Munición normal y monos
+    clip_1 = int(lista_armas[6]);
     stock_1 = int(lista_armas[7]);
-    clip_2 = int(lista_armas[8]); 
-    stock_2 = int(lista_armas[9]);
-    ammo_monos = int(lista_armas[10]);
+    clip_2 = int(lista_armas[10]);
+    stock_2 = int(lista_armas[11]);
+    ammo_monos = int(lista_armas[14]);
 
     // 1. Cuchillo (Siempre primero)
     self GiveWeapon( cuchillo_melee );
@@ -63,13 +90,28 @@ savedata_give_weapons( lista_armas )
     // 2. Arma 1
     if( arma_primaria_1 != "none" && arma_primaria_1 != "" )
     {
-        savedata_give_weapon_with_ammunition( arma_primaria_1, clip_1, stock_1 );
+        savedata_give_weapon_with_ammunition(
+            arma_primaria_1, clip_1, stock_1
+        );
     }
 
     // 3. Arma 2
     if( arma_primaria_2 != "none" && arma_primaria_2 != "" )
     {
-        savedata_give_weapon_with_ammunition( arma_primaria_2, clip_2, stock_2 );
+        savedata_give_weapon_with_ammunition(
+            arma_primaria_2, clip_2, stock_2
+        );
+    }
+
+    if( arma_primaria_1 != "none" && arma_primaria_1 != "" )
+    {
+        self SetWeaponAmmoClip( arma_primaria_1, clip_1 );
+        self SetWeaponAmmoStock( arma_primaria_1, stock_1 );
+    }
+    if( arma_primaria_2 != "none" && arma_primaria_2 != "" )
+    {
+        self SetWeaponAmmoClip( arma_primaria_2, clip_2 );
+        self SetWeaponAmmoStock( arma_primaria_2, stock_2 );
     }
 
     // --- GESTIÓN DE MANOS ---
@@ -114,36 +156,86 @@ savedata_give_weapons( lista_armas )
     {
         self maps\_zombiemode_claymore::claymore_setup();
     }
+
+    self savedata_log_weapon_inventory("after_primary_weapons");
 }
 
 savedata_give_third_weapon( lista_armas )
 {
     // --- DESEMPAQUETADO ---
-    arma_3  = undefined;
-    clip_3  = undefined;
-    stock_3 = undefined;
+    arma_3  = "none";
+    clip_3  = "0";
+    stock_3 = "0";
 
-    if ( lista_armas.size > 11 )
+    if ( lista_armas.size > 15 )
     {
-        arma_3 = lista_armas[11];
-        if ( lista_armas.size > 13 )
-        {
-            clip_3 = int(lista_armas[12]);
-            stock_3 = int(lista_armas[13]);
-        }
+        arma_3 = lista_armas[15];
+        clip_3 = int(lista_armas[16]);
+        stock_3 = int(lista_armas[17]);
     }
 
+    player_name = "unknown";
+    if (IsDefined(self.savedataPlayerName) && self.savedataPlayerName != "")
+        player_name = self.savedataPlayerName;
+    else if (IsDefined(self.playername) && self.playername != "")
+        player_name = self.playername;
+
+    additional_perk = "no";
+    if (self HasPerk("specialty_additionalprimaryweapon"))
+        additional_perk = "yes";
+
+    LogPrint("Savedata third weapon request: player=" + player_name
+        + " array_size=" + lista_armas.size
+        + " weapon=" + arma_3
+        + " clip=" + clip_3
+        + " stock=" + stock_3
+        + " additionalprimaryweapon=" + additional_perk + "\n");
+    self savedata_log_weapon_inventory("before_third_weapon");
+
     // --- ENTREGA ---
-    if( IsDefined(arma_3) && arma_3 != "none" && arma_3 != "" )
+    if( arma_3 != "none" && arma_3 != "" )
     {
-        // Doble seguridad: Solo damos el arma si el paso anterior le dio el Perk
-        if( self HasPerk( "specialty_additionalprimaryweapon" ) )
+        LogPrint("Savedata third weapon give_start: player=" + player_name
+            + " weapon=" + arma_3 + "\n");
+        savedata_give_weapon_with_ammunition(
+            arma_3, clip_3, stock_3
+        );
+
+        // Animación: Sacar el arma para que se vea
+        self SwitchToWeapon( arma_3 );
+
+        wait 0.1;
+        weapon_list = self GetWeaponsList();
+        found = false;
+        for (i = 0; i < weapon_list.size; i++)
         {
-            savedata_give_weapon_with_ammunition( arma_3, clip_3, stock_3 );
-            
-            // Animación: Sacar el arma para que se vea
-            self SwitchToWeapon( arma_3 );
+            if (weapon_list[i] == arma_3)
+                found = true;
         }
+
+        if (found)
+        {
+            actual_clip = self GetWeaponAmmoClip(arma_3);
+            actual_stock = self GetWeaponAmmoStock(arma_3);
+            LogPrint("Savedata third weapon result: player=" + player_name
+                + " weapon=" + arma_3
+                + " present=yes"
+                + " clip=" + actual_clip
+                + " stock=" + actual_stock + "\n");
+        }
+        else
+        {
+            LogPrint("Savedata third weapon result: player=" + player_name
+                + " weapon=" + arma_3
+                + " present=no\n");
+        }
+
+        self savedata_log_weapon_inventory("after_third_weapon");
+    }
+    else
+    {
+        LogPrint("Savedata third weapon skipped: player=" + player_name
+            + " reason=no_saved_third_weapon\n");
     }
 }
 

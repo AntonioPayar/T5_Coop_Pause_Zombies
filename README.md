@@ -32,16 +32,18 @@ There are two ways to load the scripts. Choose one method.
 
    Keep the existing `scripts\sp\zom\...` directory structure intact.
 3. Enable the mod using your existing T5/server configuration.
-4. Enable script file I/O. The scripts skip save/load operations unless this dvar is enabled:
+4. For file-backed saves (`level.save_load_file = 1` in `main.gsc`), enable script file I/O:
 
    ```text
    set scr_allowFileIo 1
    ```
 
-   Put the setting in the server configuration if it must persist across restarts.
+   Put the setting in the server configuration if it must persist across restarts. Memory-only mode (`level.save_load_file = 0`) does not use this dvar.
 5. Start a T5 Zombies map. Kino der Toten is commonly launched as `zombie_theater`.
 
 ### Option 2: Single GSC in the raw scripts folder
+
+The `level.save_load_file` selector described below is part of the multi-file source installation (Option 1). The standalone release is a separate build and must be updated separately to support memory-only mode.
 
 1. Close T5 and stop any running server.
 2. Download `T5_Rejoin_Sync.gsc` from the project's GitHub Release. You only
@@ -72,15 +74,81 @@ There are two ways to load the scripts. Choose one method.
 
 ## Using saves
 
+- **Save mode:** `main.gsc` sets `level.save_load_file = 1` by default. Set it to `0` to disable file reads, writes, and cleanup, and use only the host's in-memory snapshots. In memory-only mode, data is available only for the current running game/script session and is lost on restart.
 - **Manual save:** use the player command `save_game` after the player has spawned and loading has finished.
 - **Automatic save:** the mod checks every 10 seconds per player. Automatic saves are allowed once the current round reaches `level.savedataRoundThreshold`.
-- **Current threshold:** `main.gsc` currently sets this to round **2**. Change that assignment if a different threshold is intended.
-- When a session starts below the threshold, the mod treats it as a new game: it skips loading and removes the connecting player's old `<playername>.txt` file.
-- Each save records the map name. A save is applied only on the same map; saves from another map (and older saves without map metadata) are left unapplied.
-- A successfully loaded save is removed after it is applied. Save again during the session if you want to create a new checkpoint.
+- **Current threshold:** `main.gsc` currently sets this to round **0**. Change that assignment if a different threshold is intended.
+- When a session starts below the threshold, the mod treats it as a new game and skips loading old disk saves. In file mode, it also removes the connecting player's old `<playername>.txt` file. Memory-only snapshots created later in that running session can still be used for reconnects.
+- Each save records the map and player name. A save is applied only for the same player on the same map; mismatched saves are left unapplied.
+- A disk save loaded in file mode is removed after it is applied, while a validated in-memory copy remains available for reconnects during the current session.
 - On `end_game` or `intermission`, the mod attempts to remove tracked player saves and any matching save files it can enumerate.
 
-File cleanup diagnostics are sent to `games_mp.log` through `LogPrint`; the mod does not create a separate startup-cleanup report.
+## Example: Leaving and Rejoining a Match
+
+This example shows the player state saved when Player 2 leaves a cooperative match and restored when they rejoin.
+
+### State when leaving
+
+**Perks**
+
+`specialty_armorvest`, `specialty_fastreload`, `specialty_quickrevive`, `specialty_additionalprimaryweapon`
+
+**Weapons and equipment**
+
+| Item | Saved ammunition fields |
+| --- | --- |
+| `mp40_upgraded_zm` | 43 : 0 |
+| `pm63_upgraded_zm` | 25 : 45 |
+| `ak74u_zm` | 20 : 142 |
+| `zombie_cymbal_monkey` | 1 |
+| `claymore_zm` | 2 |
+| `bowie_knife_zm` | None |
+
+
+**Statistics**
+
+| Statistic | Value |
+| --- | ---: |
+| Total points | 13,960 |
+| Current points | 10,510 |
+| Kills | 84 |
+| Downs | 0 |
+| Headshots | 12 |
+| Revives | 4 |
+
+| Player state | Saved value |
+| --- | --- |
+| Position | `-1303, -249, 2` |
+| View angles | `0, 176, 0` |
+
+![Player 2 before leaving the match](images/mod_leave_pov_blue_before.gif)
+
+Player 2 then leaves the session.
+
+### Rejoining the match
+
+When Player 2 rejoins, they wait for the remaining zombie in the round to be killed. The saved weapons, perks, statistics, position, and view angles are then restored.
+
+**Rejoining player's view**
+
+![Player 2's view when rejoining](images/mod_join_pov_blue_before.gif)
+
+**Host's view**
+
+![Host's view when Player 2 rejoins](images/mod_join_pov_white.gif)
+
+### Resultado Final
+
+### Before
+![Player 2 Weapons and equipment](images\Before_Weapons.png)
+### After
+![Player 2 Weapons and equipment](images\After_Weapons.png)
+
+### Before
+![Player 2 Statistics](images\Before_stats.png)
+### After
+![Player 2 Statistics](images\After_stats.png)
+
 
 ## Map and gameplay notes
 

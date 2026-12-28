@@ -8,21 +8,24 @@ savedataInitializePlayer(player)
     if (!IsDefined(player.savedataPlayerName) || player.savedataPlayerName == "")
         player.savedataPlayerName = "" + player GetGuid();
 
-    path = player.savedataPlayerName + ".txt";
-    if (level.savedataSkipLoadThisSession)
-        savedataDeletePlayerFileOnStartup(player.savedataPlayerName);
-
-    path_registered = false;
-    for (i = 0; i < level.savedataFilePaths.size; i++)
+    if (level.save_load_file != 0)
     {
-        if (level.savedataFilePaths[i] == path)
+        path = player.savedataPlayerName + ".txt";
+        if (level.savedataSkipLoadThisSession)
+            savedataDeletePlayerFileOnStartup(player.savedataPlayerName);
+
+        path_registered = false;
+        for (i = 0; i < level.savedataFilePaths.size; i++)
         {
-            path_registered = true;
-            break;
+            if (level.savedataFilePaths[i] == path)
+            {
+                path_registered = true;
+                break;
+            }
         }
+        if (!path_registered)
+            level.savedataFilePaths[level.savedataFilePaths.size] = path;
     }
-    if (!path_registered)
-        level.savedataFilePaths[level.savedataFilePaths.size] = path;
 
     player.savedataLoadComplete = false;
     player.savedataHasSavegame = false;
@@ -55,11 +58,15 @@ savedataDeleteOnGameOver()
 {
     level waittill_any("end_game", "intermission");
     level.savedataCache = [];
-    savedataDeleteAllPlayerSaveFiles("after game over");
+    if (level.save_load_file != 0)
+        savedataDeleteAllPlayerSaveFiles("after game over");
 }
 
 savedataDeletePlayerFileOnStartup(player_name)
 {
+    if (IsDefined(level.save_load_file) && level.save_load_file == 0)
+        return;
+
     path = player_name + ".txt";
     map_name = GetDvar("mapname");
     if (IsDefined(map_name) && map_name != "")
@@ -92,6 +99,9 @@ savedataDeletePlayerFileOnStartup(player_name)
 
 savedataDeleteAllPlayerSaveFiles(reason)
 {
+    if (IsDefined(level.save_load_file) && level.save_load_file == 0)
+        return;
+
     if (GetDvarInt("scr_allowFileIo") != 1)
     {
         savedataCleanupLog("scr_allowFileIo is disabled; cleanup skipped.");
@@ -202,7 +212,8 @@ savedataLoadPlayer()
         player_name = "" + self GetGuid();
 
     path = player_name + ".txt";
-    if (IsDefined(level.savedataSkipLoadThisSession) && level.savedataSkipLoadThisSession)
+    if (IsDefined(level.savedataSkipLoadThisSession) && level.savedataSkipLoadThisSession
+        && level.save_load_file != 0)
     {
         self.savedataHasSavegame = false;
         self.savedataLoadComplete = true;
@@ -225,6 +236,20 @@ savedataLoadPlayer()
 
     if (!IsDefined(savedata) || savedata.size < 5)
     {
+        if (level.save_load_file == 0)
+        {
+            self.savedataLoadComplete = true;
+            if (IsDefined(level.savedataSkipLoadThisSession)
+                && level.savedataSkipLoadThisSession)
+            {
+                self.savedataHasSavegame = false;
+                self iPrintLn("^3New game");
+            }
+            else
+                self iPrintLn("^3" + player_name + "^1 has no in-memory save");
+            return;
+        }
+
         if (GetDvarInt("scr_allowFileIo") != 1)
         {
             self.savedataLoadComplete = true;
@@ -286,8 +311,7 @@ savedataLoadPlayer()
     self SetOrigin(self.savedataPosition[0]);
     self SetPlayerAngles(self.savedataPosition[1]);
     self scripts\sp\zom\listeners\listener_statistics::apply_stats(self.savedataStats);
-    self scripts\sp\zom\listeners\listener_weapons::savedata_give_weapons(self.savedataWeapons);
-    self thread savedataRestorePerksAndThirdWeapon(self.savedataPerks, self.savedataWeapons);
+    self savedataRestorePerksAndWeapons(self.savedataPerks, self.savedataWeapons);
 
     if (!savedata_from_memory)
     {
@@ -366,7 +390,46 @@ savedataStoreMemorySnapshot(map_name, player_name, savedata)
     cache_entry[2] = savedata;
     map_cache[player_name] = cache_entry;
     level.savedataCache[map_name] = map_cache;
+
+    // -------------------------------------------------------------
+    // LOGPRINT MEMORY SNAPSHOT
+    // -------------------------------------------------------------
+    LogPrint("SM : " + player_name + "\n"
+        + savedataMemorySnapshotText(player_name, savedata) + "\n");
     return true;
+}
+
+savedataMemorySnapshotText(player_name, savedata)
+{
+    stats = savedata[0];
+    perks = savedata[1];
+    weapons = savedata[2];
+    position = savedata[3];
+    origin = position[0];
+    angles = position[1];
+    character_id = "unknown";
+    if (savedata.size > 5)
+        character_id = savedata[5];
+
+    position_text = "" + int(origin[0]) + "," + int(origin[1]) + "," + int(origin[2]);
+    angles_text = "" + int(angles[0]) + "," + int(angles[1]) + "," + int(angles[2]);
+    stats_line = "LP|" + player_name + "|" + stats[0] + "|" + stats[1]
+        + "|" + stats[2] + "|" + stats[3] + "|" + stats[4] + "|" + stats[5]
+        + "|" + character_id + "|" + position_text + "|" + angles_text + "|" + savedata[4];
+
+    perks_line = "LPe|" + player_name;
+    for (i = 0; i < perks.size; i++)
+        perks_line = perks_line + "|" + perks[i];
+
+    weapons_line = "LW|" + player_name;
+    for (i = 0; i < 6; i++)
+        weapons_line = weapons_line + "|" + weapons[i];
+    weapons_line = weapons_line + "|" + weapons[6] + "|" + weapons[7]
+        + "|" + weapons[10] + "|" + weapons[11]
+        + "|" + weapons[14]
+        + "|" + weapons[15] + "|" + weapons[16] + "|" + weapons[17];
+
+    return stats_line + "\n" + perks_line + "\n" + weapons_line;
 }
 
 savedataClearMemorySnapshot(map_name, player_name)
@@ -382,13 +445,54 @@ savedataClearMemorySnapshot(map_name, player_name)
     level.savedataCache[map_name] = map_cache;
 }
 
-savedataRestorePerksAndThirdWeapon(perks, weapons)
+savedataRestorePerksAndWeapons(perks, weapons)
 {
     self endon("disconnect");
     level endon("end_game");
     level endon("intermission");
+
+    player_name = "unknown";
+    if (IsDefined(self.savedataPlayerName) && self.savedataPlayerName != "")
+        player_name = self.savedataPlayerName;
+    else if (IsDefined(self.playername) && self.playername != "")
+        player_name = self.playername;
+
+    perk_names = "";
+    for (i = 0; i < perks.size; i++)
+    {
+        if (i > 0)
+            perk_names = perk_names + ",";
+        perk_names = perk_names + perks[i];
+    }
+
+    additional_perk_before = "no";
+    if (self HasPerk("specialty_additionalprimaryweapon"))
+        additional_perk_before = "yes";
+    weapon_3 = "none";
+    if (weapons.size > 15)
+        weapon_3 = weapons[15];
+
+    LogPrint("Savedata restore begin: player=" + player_name
+        + " perks=" + perk_names
+        + " additionalprimaryweapon_before=" + additional_perk_before
+        + " saved_weapon3=" + weapon_3 + "\n");
+
     self scripts\sp\zom\listeners\listener_perks::add_perks(perks);
+
+    additional_perk_after = "no";
+    if (self HasPerk("specialty_additionalprimaryweapon"))
+        additional_perk_after = "yes";
+    LogPrint("Savedata perks restored: player=" + player_name
+        + " additionalprimaryweapon_after=" + additional_perk_after
+        + " waiting_seconds=2\n");
+
+    wait 2;
+    LogPrint("Savedata primary weapon restore start: player=" + player_name + "\n");
+    self scripts\sp\zom\listeners\listener_weapons::savedata_give_weapons(weapons);
+    LogPrint("Savedata primary weapon restore complete: player=" + player_name
+        + " saved_weapon3=" + weapon_3 + "\n");
     self scripts\sp\zom\listeners\listener_weapons::savedata_give_third_weapon(weapons);
+    LogPrint("Savedata restore sequence complete: player=" + player_name + "\n");
 }
 
 savedataWatchPlayerSaveCommand()
@@ -428,7 +532,8 @@ savedataWatchPeriodicSave()
         if (!IsDefined(level.round_number) || level.round_number < level.savedataRoundThreshold)
             continue;
 
-        if (!level.savedataAutosaveActivated && GetDvarInt("scr_allowFileIo") == 1)
+        if (!level.savedataAutosaveActivated
+            && (level.save_load_file == 0 || GetDvarInt("scr_allowFileIo") == 1))
         {
             level.savedataAutosaveActivated = true;
             iPrintLn("^2Autosave activated");
@@ -446,12 +551,6 @@ savedataSavePlayer(player, announce)
         return false;
     }
 
-    if (GetDvarInt("scr_allowFileIo") != 1)
-    {
-        Print("Savedata: scr_allowFileIo is disabled; player data was not saved.");
-        return false;
-    }
-
     if (!IsDefined(player))
     {
         Print("Savedata: disconnected player entity is not available; data was not saved.");
@@ -463,6 +562,35 @@ savedataSavePlayer(player, announce)
         player_name = player.playername;
     if (!IsDefined(player_name) || player_name == "")
         player_name = "" + player GetGuid();
+
+    if (level.save_load_file == 0)
+    {
+        savedata = scripts\sp\zom\save_game::savedata_capture_snapshot(player);
+        current_map_name = GetDvar("mapname");
+        if (!IsDefined(savedata) || savedata.size < 5
+            || !IsDefined(current_map_name) || current_map_name == ""
+            || savedata[4] != current_map_name)
+        {
+            Print("Savedata: could not capture a valid in-memory snapshot.");
+            return false;
+        }
+
+        if (!savedataStoreMemorySnapshot(current_map_name, player_name, savedata))
+            return false;
+
+        if (announce)
+        {
+            Print("Savedata stored in memory for " + player_name + ".");
+            player iPrintLn("^2Savedata stored in memory for ^3" + player_name);
+        }
+        return true;
+    }
+
+    if (GetDvarInt("scr_allowFileIo") != 1)
+    {
+        Print("Savedata: scr_allowFileIo is disabled; player data was not saved.");
+        return false;
+    }
 
     path = player_name + ".txt";
     file = fs_fopen(path, "write");

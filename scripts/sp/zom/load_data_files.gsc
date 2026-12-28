@@ -25,6 +25,7 @@ load_data_files(target_player_name, filename)
     weapons = [];
     position = [];
     map_name = "";
+    character_id = "";
     has_stats = false;
     has_perks = false;
     has_weapons = false;
@@ -40,6 +41,7 @@ load_data_files(target_player_name, filename)
         {
             stats = player_data[1];
             position = player_data[2];
+            character_id = player_data[3];
             map_name = player_data[4];
             has_stats = true;
         }
@@ -70,6 +72,7 @@ load_data_files(target_player_name, filename)
     savedata[2] = weapons;
     savedata[3] = position;
     savedata[4] = map_name;
+    savedata[5] = character_id;
 
     return savedata;
 }

@@ -8,13 +8,13 @@ All runtime GSC code is under `scripts\sp\zom\`.
 
 | File | Responsibility |
 | --- | --- |
-| `main.gsc` | Entry point, shared dvar setup, round threshold, connection listener, spawn gating, initial score fallback. |
+| `main.gsc` | Entry point, save-mode configuration, round threshold, connection listener, and spawn gating. |
 | `listeners\save_listener.gsc` | Per-player save/load lifecycle, periodic and manual saves, startup cleanup, game-over cleanup. |
-| `save_game.gsc` | Serializes player statistics, perks, and weapons into the open save file. |
+| `save_game.gsc` | Captures player state for memory snapshots and serializes statistics, perks, and weapons into the open save file. |
 | `load_data_files.gsc` | Reads the active per-player save file and parses its `LP`, `LPe`, and `LW` rows. |
 | `file_reader.gsc` | Shared parsers and older file/cache helper routines. The active per-player loader calls its line parsers. |
 | `listeners\listener_statistics.gsc` | Applies loaded score and statistics to the player. |
-| `listeners\listener _weapons.gsc` | Rebuilds the player's inventory and ammunition, including the optional third weapon. |
+| `listeners\listener_weapons.gsc` | Rebuilds the player's inventory and ammunition, including the optional third weapon. |
 | `listeners\listener_perks.gsc` | Restores perks and handles solo Quick Revive behavior. |
 
 `missingasset.csv` is not part of the save/load lifecycle. `.gitignore` excludes runtime `scriptdata` contents and `games_mp.log`; do not commit player save files or runtime logs.
@@ -26,13 +26,15 @@ All runtime GSC code is under `scripts\sp\zom\`.
 `main::init()` starts `waitForZombiesMatch()`. That worker waits for the map's `begin_spawning` flag before initializing the save system. It then:
 
 1. Sets server timeout values and player backward/strafe speed scales.
-2. Sets `level.savedataRoundThreshold = 2` and `level.secondsAutosaveThreshold = 10`.
+2. Sets `level.save_load_file = 1`, `level.savedataRoundThreshold = 0`, and `level.secondsAutosaveThreshold = 10`.
 3. Calls `savedataInitializeSession()` once to decide whether this session should load old data.
 4. Starts one level-level connection listener and one level-level game-over cleanup listener.
 
+`level.save_load_file` selects the persistence mode: `1` enables the existing file-backed save/load flow and its cleanup; `0` disables all save-file reads, writes, and deletion, using only in-memory snapshots. Keep the default at `1` to preserve current file behavior. Memory-only mode starts with an empty cache and does not import old disk saves.
+
 `savedataInitializeSession()` clears the tracked save-path array and in-memory snapshot cache, then resets the session flags. It uses `level.round_number` when defined and otherwise treats the round as 1. If the starting round is less than the threshold, it sets `level.savedataSkipLoadThisSession = true`; otherwise loading remains enabled.
 
-**Important current configuration:** the checked-in threshold is **2**, not 10. The authoritative assignment is in `main.gsc`. Change it there if the intended policy changes; both fresh-game cleanup and automatic-save eligibility depend on it.
+**Important current configuration:** the checked-in threshold is **0**, not 10. The authoritative assignment is in `main.gsc`. Change it there if the intended policy changes; fresh-session load behavior and automatic-save eligibility depend on it, and file cleanup applies only in file mode.
 
 `level.savedataStartupCleanupComplete` is currently set to `true` immediately during session initialization. There is no asynchronous startup-cleanup worker. The flag remains as a gate used by manual and automatic save paths.
 
@@ -44,11 +46,11 @@ All runtime GSC code is under `scripts\sp\zom\`.
 2. Calls `savedataInitializePlayer()`.
 3. Starts `main::onPlayerSpawned()`.
 
-Player initialization resolves the persistent name from `player.playername`, falling back to the entity GUID only if the name is missing. It registers `<name>.txt` in `level.savedataFilePaths` once, initializes per-player status flags, then starts the player's spawn, manual-save, and periodic-save listeners.
+Player initialization resolves the persistent name from `player.playername`, falling back to the entity GUID only if the name is missing. In file mode, it registers `<name>.txt` in `level.savedataFilePaths` once and performs fresh-session file cleanup when required. It then initializes per-player status flags and starts the player's spawn, manual-save, and periodic-save listeners.
 
-If the session started below the threshold, the exact `<playername>.txt` path is checked and removed synchronously during player initialization. This deliberately avoids relying on `fs_listfiles("*.txt")` for the startup case; that API returned zero files in the tested environment even when a player's save existed.
+If file mode starts below the threshold, the exact `<playername>.txt` path is checked and removed synchronously during player initialization. This deliberately avoids relying on `fs_listfiles("*.txt")` for the startup case; that API returned zero files in the tested environment even when a player's save existed. Memory-only mode does not inspect or delete disk files.
 
-The spawn listener waits for `spawned_player`, then for `savedataLoadComplete`. `main::onPlayerSpawned()` also waits for load completion, waits two seconds, then unfreezes controls. If no save was loaded, it assigns 11,000 score once. This initial score is not assigned over a loaded save.
+The spawn listener waits for `spawned_player`, then for `savedataLoadComplete`. `main::onPlayerSpawned()` also waits for load completion, waits two seconds, then unfreezes controls and displays the mod's loaded message.
 
 ### Load behavior
 
@@ -56,16 +58,15 @@ The spawn listener waits for `spawned_player`, then for `savedataLoadComplete`. 
 
 The loader:
 
-1. Resolves the same player name and constructs `<name>.txt`.
-2. If `savedataSkipLoadThisSession` is true, marks loading complete, reports “New game,” and does not read a save.
-3. Requires `scr_allowFileIo == 1` and `fs_testfile(path)` to continue.
-4. Gets the current map from `GetDvar("mapname")` and checks `level.savedataCache[map_name][player_name]`.
-5. On a cache miss, requires file I/O, reads the `LP` header, verifies its stored player name matches the connected player's resolved name, then parses the file.
-6. Rejects incomplete data or snapshots whose stored map differs from the current map.
-7. Stores a validated disk snapshot in the in-memory cache, then applies position and angles, statistics, weapons, and perks.
-8. Removes the disk file after successful application when the snapshot came from disk. A cache hit is not removed and marks loading complete.
+1. Resolves the player name and constructs `<name>.txt`.
+2. In file mode, if `savedataSkipLoadThisSession` is true, it ends loading as a new game without checking memory or disk.
+3. Otherwise, gets the current map from `GetDvar("mapname")` and checks `level.savedataCache[map_name][player_name]`.
+4. If a valid cache entry exists, it uses that snapshot. On a cache miss, file mode requires file I/O, reads the `LP` header, checks the saved player name, and parses the file. Memory-only mode never consults the filesystem; if the cache misses, it completes loading without restoring saved data.
+5. Rejects incomplete data or snapshots whose stored map differs from the current map.
+6. Stores a validated disk snapshot in the in-memory cache, then applies position and angles, statistics, weapons, and perks.
+7. Removes the disk file after successful application when the snapshot came from disk. A cache hit is not removed and marks loading complete.
 
-The disk file is consumed after a successful disk load, but the validated in-memory snapshot remains available for reconnects during the current level session. A player- or map-mismatched save is left untouched and is not applied. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player. Older saves without a map field are rejected rather than loaded. The cache is initialized with the save system and is not durable across a server/process restart or a script-level reset.
+In file mode, the disk file is consumed after a successful disk load, but the validated in-memory snapshot remains available for reconnects during the current level session unless the session is marked as a new game below the threshold. A player- or map-mismatched save is left untouched and is not applied. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player. Older saves without a map field are rejected rather than loaded. The cache is initialized with the save system and is not durable across a server/process restart or a script-level reset. When a new session starts below the threshold, file mode skips all loading for that session; memory-only mode can restore cache entries created later in that same session.
 
 The function name `load_data_files` is historical. The implementation is a generic parser, but Kino is the only map tested. Do not infer cross-map compatibility from the function name or its current behavior.
 
@@ -85,19 +86,21 @@ Manual saves are **not gated by the round threshold**. This differs from automat
 - The session startup-cleanup flag is true.
 - `level.round_number` is defined and at least `level.savedataRoundThreshold`.
 
-Only then does it call `savedataSavePlayer(player, false)`. Immediately before the first eligible automatic save attempt, the first ready player sets `level.savedataAutosaveActivated` and broadcasts `Autosave activated` to connected players. The message appears once per session and only when `scr_allowFileIo` is enabled. The interval is per player and begins when that player's listener starts; it is not a single synchronized level-wide timer, so the first autosave can be delayed by up to one interval after the threshold is reached.
+Only then does it call `savedataSavePlayer(player, false)`. Immediately before the first eligible automatic save attempt, the first ready player sets `level.savedataAutosaveActivated` and broadcasts `Autosave activated` to connected players. The message appears once per session; in file mode it requires `scr_allowFileIo`, while memory-only mode does not. The interval is per player and begins when that player's listener starts; it is not a single synchronized level-wide timer, so the first autosave can be delayed by up to one interval after the threshold is reached.
 
 ### File handling and failure behavior
 
-`savedataSavePlayer()` requires file I/O to be enabled and a valid player entity. It opens `<playername>.txt` in `"write"` mode, writes all three rows, and closes the handle. Each failed row write closes the handle and returns failure; a failed open is reported and does not masquerade as success. After a successful write, the script reads and validates the saved rows through the existing loader and updates `level.savedataCache[map_name][player_name]`. If the file write succeeds but the cache refresh fails, the disk save remains valid and a diagnostic is printed.
+In file mode, `savedataSavePlayer()` requires file I/O to be enabled and a valid player entity. It opens `<playername>.txt` in `"write"` mode, writes all three rows, and closes the handle. Each failed row write closes the handle and returns failure; a failed open is reported and does not masquerade as success. After a successful write, the script reads and validates the saved rows through the existing loader and updates `level.savedataCache[map_name][player_name]`. If the file write succeeds but the cache refresh fails, the disk save remains valid and a diagnostic is printed.
 
-The cache stores the parsed snapshot rather than a serialized text blob. Its entry includes the player name, map name, and parsed data. The map and player are both checked on cache lookup. Manual and periodic saves refresh the cache; a disk-loaded snapshot is cached before the file is consumed. The cache is deliberately cleared at session initialization and game-over cleanup. It adds no threads and is not a substitute for the disk save: data not yet captured by a successful save can be up to one autosave interval out of date.
+In memory-only mode, `savedataSavePlayer()` captures stats, position, perks, weapons, ammo, and map directly from the player, then stores the structured snapshot without opening a file. The same manual command and periodic save interval are used in both modes.
+
+The cache stores the parsed snapshot rather than a serialized text blob. Its entry includes the player name, map name, and parsed data. The map and player are both checked on cache lookup. Manual and periodic saves refresh the cache; a disk-loaded snapshot is cached before the file is consumed. Each successful cache write logs the player name and the equivalent `LP`, `LPe`, and `LW` rows to `games_mp.log`. The cache is deliberately cleared at session initialization and game-over cleanup. It adds no threads and is not a substitute for the disk save: data not yet captured by a successful save can be up to one autosave interval out of date.
 
 The storage API uses paths relative to Plutonium's script-data area. A save is named after the player's resolved name, so changing a player name can make the old file inaccessible under the new name. The GUID fallback is only used when the player name is unavailable.
 
 ### Game-over cleanup
 
-`savedataDeleteOnGameOver()` waits for either `end_game` or `intermission`, then runs cleanup once. Cleanup tries registered player paths and `fs_listfiles("*.txt")`. Before deleting an enumerated candidate it:
+`savedataDeleteOnGameOver()` waits for either `end_game` or `intermission`, then clears the in-memory cache. In file mode it also runs file cleanup once, trying registered player paths and `fs_listfiles("*.txt")`. Before deleting an enumerated candidate it:
 
 1. Checks that the file exists.
 2. Opens and reads its first row, then closes the handle.
@@ -132,7 +135,11 @@ The parser requires at least 6 tokens. The writer checks a fixed perk list (`spe
 LW|player_name|primary_1|primary_2|lethal|tactical|claymore|melee|clip_1|stock_1|clip_2|stock_2|monkey_clip|primary_3|clip_3|stock_3
 ```
 
-The parser requires at least 16 tokens (the marker, name, and 14 values). The writer can store up to three firearm slots plus the listed equipment. The third weapon is restored only when the player has `specialty_additionalprimaryweapon` after perk restoration. Some equipment values are reconstructed with fixed game logic rather than saved as independent state; for example, lethal grenade ammunition is set to two when restored.
+The writer stores up to three primary firearms and their normal clip/reserve counts. It does not save or restore ammunition for alternate/attachment weapons. The known M16 launcher pair is handled directionally: `m16_gl_upgraded_zm` is the primary firearm, while `gl_m16_upgraded_zm` does not consume a primary slot. Transient melee states (`zombie_bowie_flourish` and `zombie_knuckle_crack`) are also excluded.
+
+The current row has 16 tokens. The parser continues to accept the prior 19-token and 22-token experimental layouts; only normal firearm ammunition is restored from them. A saved third weapon is restored from inventory data even if `specialty_additionalprimaryweapon` was not restored. Loading is sequential: perks are restored first, followed by a two-second delay, then the first two firearms and the saved third firearm. `savedataLoadComplete` remains false until this sequence finishes. Some equipment values are reconstructed with fixed game logic rather than saved as independent state; for example, lethal grenade ammunition is set to two when restored.
+
+To trace restoration in `games_mp.log`, search for `Savedata LW parsed`, `Savedata capture excluded attached weapon`, `Savedata restore begin`, and `Savedata third weapon result`. The inventory stage lines show whether the third firearm remains after the next capture; the third-weapon result reports presence and observed clip/reserve ammo.
 
 ## Thread and performance design
 
@@ -147,7 +154,7 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 
 ## Important constraints before changing code
 
-1. **Keep the round threshold consistent.** The current value is 2 in `main.gsc`; the session load decision and autosave eligibility both use it.
+1. **Keep the round threshold consistent.** The current value is 0 in `main.gsc`; the session load decision and autosave eligibility both use it.
 2. **Preserve file-handle closure.** Every successful `fs_fopen()` must have a matching `fs_fclose()` on success and all early-return/error paths.
 3. **Keep load completion truthful.** The spawn handler waits for `savedataLoadComplete`; every loader exit path must set it, or the player may remain frozen.
 4. **Do not accidentally load a new-game save.** Fresh-session logic must keep `savedataSkipLoadThisSession` and the synchronous per-player cleanup aligned.
@@ -168,6 +175,6 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 7. End a match through both normal end-game and intermission paths. Verify that the cleanup logs its work and removes only validated player save files.
 8. Load a valid disk save, confirm the file is consumed, then reconnect during the same session and verify the snapshot is restored from memory.
 9. Save again and confirm both manual and periodic saves refresh the memory snapshot.
-10. Restart the server or map and verify behavior falls back to the disk file because the memory cache does not persist.
+10. Restart the server or map and verify memory-only mode has no old snapshot, while file mode can fall back to a valid disk save.
 11. Repeat on each target map before describing it as tested.
 
