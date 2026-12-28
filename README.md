@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="images/icon_rejoin_sync.png" alt="T5_Rejoin_Sync Logo" width="120" />
+<img src="images/icon_rejoin_sync.png" alt="T5_Rejoin_Sync Logo" width="220" />
 
 # T5 Co-op Pause Zombies (`T5_Rejoin_Sync`)
 
@@ -55,18 +55,51 @@ The mod captures a **player-state snapshot** for every connected player at regul
 
 ### In-Memory Snapshot Structure
 
-Snapshots are stored in memory inside the following dictionary variable: `level.<VARIABLE_NAME_HERE>` *(replace with your exact variable name)*.
-
-- **Key:** Player identifier (e.g., player name or client entity ID)
-- **Value:** Serialized snapshot string containing the player's state
+The live cache is `level.savedataCache`. It is an associative array indexed first by map name and then by player name; the cache entry stores the identifiers and the snapshot array:
 
 ```text
-// Example serialized snapshot string format (replace with your exact delimiter/format)
-"map:zombie_theater|score:10510|total:13960|kills:84|downs:0|headshots:12|revives:4|pos:-1303,-249,2|ang:0,176,0|perks:specialty_armorvest,specialty_fastreload,specialty_quickrevive,specialty_additionalprimaryweapon|..."
+level.savedataCache[map_name][player_name] = [
+    player_name,
+    map_name,
+    snapshot
+];
+```
+
+The `snapshot` is an array, not a serialized string:
+
+| Index | Value |
+| :---: | :--- |
+| `snapshot[0]` | Statistics array: `[total_score, score, kills, downs, headshots, revives]` |
+| `snapshot[1]` | Up to four perk names |
+| `snapshot[2]` | Internal weapon/loadout array, described below |
+| `snapshot[3]` | Position and orientation: `[origin, angles]`, each a three-number vector |
+| `snapshot[4]` | Map name; checked when the snapshot is read |
+| `snapshot[5]` | Player entity number captured for metadata |
+
+The internal loadout array uses these indices:
+
+| Index | Meaning |
+| :---: | :--- |
+| `0`, `1` | First and second primary weapons |
+| `2`–`5` | Lethal grenade, tactical equipment, claymore, and melee weapon |
+| `6`, `7` | First weapon's clip and reserve ammo |
+| `10`, `11` | Second weapon's clip and reserve ammo |
+| `14` | Cymbal monkey ammo |
+| `15`–`17` | Third weapon, clip ammo, and reserve ammo |
+| `8`–`9`, `12`–`13`, `18`–`19` | Unused legacy slots; attached-weapon ammo is not saved |
+| `20` | Internal legacy marker; not written to the `LW` row |
+
+The `LP`, `LPe`, and `LW` lines printed in `games_mp.log` (and used by file saves) are a readable serialization of the snapshot fields; they are not the in-memory cache value. The current row formats are:
+
+```text
+LP|player|total_score|score|kills|downs|headshots|revives|entity_number|x,y,z|pitch,yaw,roll|map_name
+LPe|player|perk_1|perk_2|perk_3|perk_4
+LW|player|primary_1|primary_2|lethal|tactical|claymore|melee|clip_1|stock_1|clip_2|stock_2|monkey_clip|primary_3|clip_3|stock_3
+```
 
 > [!TIP]
-> **Background Polling Interval**
-> Snapshots are captured automatically every **5 seconds** *(note: verify whether your build uses 5s or 10s intervals and keep this consistent across the README)*.
+> **Autosave Interval**
+> The current configuration sets `level.secondsAutosaveThreshold` to **5 seconds**.
 
 ---
 
