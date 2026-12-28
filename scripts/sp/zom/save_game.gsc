@@ -2,6 +2,17 @@
 #include common_scripts\utility;
 #include maps\_zombiemode_utility;
 
+savedata_telemetry(message)
+{
+    if (!IsDefined(level.save_load_telemetry)
+        || level.save_load_telemetry != 1)
+    {
+        return;
+    }
+
+    LogPrint("Savedata telemetry: " + message + "\n");
+}
+
 savedata_capture_stats(p)
 {
     stats = [];
@@ -79,35 +90,76 @@ savedata_capture_weapons(p)
     weapons[20] = "0";
 
     weapon_list = p GetWeaponsList();
+    player_name = "unknown";
+    if (IsDefined(p.savedataPlayerName) && p.savedataPlayerName != "")
+        player_name = p.savedataPlayerName;
+    else if (IsDefined(p.playername) && p.playername != "")
+        player_name = p.playername;
+
+    inventory_text = "";
+    for (i = 0; i < weapon_list.size; i++)
+    {
+        if (i > 0)
+            inventory_text = inventory_text + ",";
+        inventory_text = inventory_text + weapon_list[i];
+    }
+    savedata_telemetry("capture inventory player=" + player_name
+        + " count=" + weapon_list.size + " weapons=" + inventory_text);
+
     firearm_count = 0;
     for (i = 0; i < weapon_list.size; i++)
     {
         current_weapon = weapon_list[i];
 
-        if (current_weapon == "frag_grenade_zm")
-            weapons[2] = current_weapon;
+        if (current_weapon == "frag_grenade_zm"
+            || current_weapon == "sticky_grenade_zm")
+        {
+            if (current_weapon == "sticky_grenade_zm"
+                || weapons[2] != "sticky_grenade_zm")
+            {
+                weapons[2] = current_weapon;
+            }
+            savedata_telemetry("capture classified player=" + player_name
+                + " weapon=" + current_weapon + " slot=lethal");
+        }
         else if (current_weapon == "zombie_cymbal_monkey")
         {
             weapons[3] = current_weapon;
             weapons[14] = p GetWeaponAmmoClip(current_weapon);
+            savedata_telemetry("capture classified player=" + player_name
+                + " weapon=" + current_weapon + " slot=tactical clip="
+                + weapons[14]);
         }
-        else if (current_weapon == "claymore_zm")
+        else if (current_weapon == "claymore_zm"
+            || current_weapon == "spikemore_zm")
+        {
             weapons[4] = current_weapon;
+            savedata_telemetry("capture classified player=" + player_name
+                + " weapon=" + current_weapon + " slot=mine");
+        }
         else if (current_weapon == "bowie_knife_zm" || current_weapon == "knife_zm")
+        {
             weapons[5] = current_weapon;
+            savedata_telemetry("capture classified player=" + player_name
+                + " weapon=" + current_weapon + " slot=melee");
+        }
         else if (current_weapon == "zombie_bowie_flourish"
             || current_weapon == "zombie_knuckle_crack")
         {
-            LogPrint("Savedata capture ignored transient melee weapon="
-                + current_weapon + "\n");
+            savedata_telemetry("capture ignored transient melee player="
+                + player_name + " weapon=" + current_weapon);
             continue;
         }
         else if (current_weapon == "syrette_sp" || IsSubStr(current_weapon, "bottle"))
+        {
+            savedata_telemetry("capture ignored consumable player=" + player_name
+                + " weapon=" + current_weapon);
             continue;
+        }
         else if (savedata_is_attached_weapon(current_weapon, weapon_list))
         {
-            LogPrint("Savedata capture excluded attached weapon=" + current_weapon
-                + " from_primary_slots\n");
+            savedata_telemetry("capture excluded attached weapon player="
+                + player_name + " weapon=" + current_weapon);
             continue;
         }
         else if (firearm_count < 3)
@@ -130,10 +182,22 @@ savedata_capture_weapons(p)
                 weapons[16] = p GetWeaponAmmoClip(current_weapon);
                 weapons[17] = p GetWeaponAmmoStock(current_weapon);
             }
+            savedata_telemetry("capture classified player=" + player_name
+                + " weapon=" + current_weapon + " slot=primary"
+                + " primary_index=" + firearm_count);
             firearm_count++;
         }
+        else
+            savedata_telemetry("capture overflow player=" + player_name
+                + " weapon=" + current_weapon + " primary_slots_full=yes");
     }
 
+    savedata_telemetry("capture loadout player=" + player_name
+        + " weapon1=" + weapons[0] + " ammo1=" + weapons[6] + "/" + weapons[7]
+        + " weapon2=" + weapons[1] + " ammo2=" + weapons[10] + "/" + weapons[11]
+        + " lethal=" + weapons[2] + " tactical=" + weapons[3]
+        + " mine=" + weapons[4] + " melee=" + weapons[5]
+        + " weapon3=" + weapons[15] + " ammo3=" + weapons[16] + "/" + weapons[17]);
     return weapons;
 }
 
@@ -143,23 +207,45 @@ savedata_capture_perks(p)
     for (i = 0; i < 4; i++)
         perks[i] = "none";
 
+    player_name = "unknown";
+    if (IsDefined(p.savedataPlayerName) && p.savedataPlayerName != "")
+        player_name = p.savedataPlayerName;
+    else if (IsDefined(p.playername) && p.playername != "")
+        player_name = p.playername;
+
     perk_list = [];
-    perk_list[0] = "specialty_armorvest";
-    perk_list[1] = "specialty_fastreload";
-    perk_list[2] = "specialty_rof";
-    perk_list[3] = "specialty_quickrevive";
-    perk_list[4] = "specialty_additionalprimaryweapon";
+    perk_list[0] = "specialty_flakjacket";
+    perk_list[1] = "specialty_deadshot";
+    perk_list[2] = "specialty_longersprint";
+    perk_list[3] = "specialty_armorvest";
+    perk_list[4] = "specialty_fastreload";
+    perk_list[5] = "specialty_rof";
+    perk_list[6] = "specialty_quickrevive";
+    perk_list[7] = "specialty_additionalprimaryweapon";
 
     perk_count = 0;
     for (i = 0; i < perk_list.size; i++)
     {
-        if (p HasPerk(perk_list[i]) && perk_count < perks.size)
+        has_perk = p HasPerk(perk_list[i]);
+        has_perk_text = "no";
+        if (has_perk)
+            has_perk_text = "yes";
+        slot_available_text = "no";
+        if (perk_count < perks.size)
+            slot_available_text = "yes";
+
+        savedata_telemetry("capture perk check player=" + player_name
+            + " perk=" + perk_list[i] + " has=" + has_perk_text
+            + " slot_available=" + slot_available_text);
+        if (has_perk && perk_count < perks.size)
         {
             perks[perk_count] = perk_list[i];
             perk_count++;
         }
     }
 
+    savedata_telemetry("capture perks player=" + player_name
+        + " saved=" + perks[0] + "," + perks[1] + "," + perks[2] + "," + perks[3]);
     return perks;
 }
 

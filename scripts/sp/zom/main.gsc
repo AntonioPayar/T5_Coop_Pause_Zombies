@@ -59,9 +59,16 @@ waitForZombiesMatch()
     SetDvar("player_strafespeedscale", "1");
 
     level.save_load_file = 0; // 1: use file saves; 0: use memory only
+    level.save_load_telemetry = 1; // 1: write savedata diagnostics to games_mp.log; 0: disable
     level.savedataRoundThreshold = 0; // minimum round to save/load data.
     level.secondsAutosaveThreshold = 5; // minimum seconds to save/load data.
 
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "initialized enabled=" + level.save_load_telemetry
+        + " file_mode=" + level.save_load_file
+        + " round_threshold=" + level.savedataRoundThreshold
+        + " autosave_seconds=" + level.secondsAutosaveThreshold
+    );
     scripts\sp\zom\listeners\save_listener::savedataInitializeSession();
 
     level thread onPlayerConnect();
@@ -100,9 +107,9 @@ onPlayerSpawned()
     self FreezeControls(false);
 
 
-    // self.score = 500000;
+    self.score = 500000;
     self EnableInvulnerability(); 
 
-    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"0.1.10"+"^3 loaded");
+    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"0.2.02"+"^3 loaded");
 
 }

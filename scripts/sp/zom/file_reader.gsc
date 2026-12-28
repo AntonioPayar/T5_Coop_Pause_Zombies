@@ -67,8 +67,9 @@ parse_weapons_line(linea)
         armas[17] = datos[17];
 
         if (datos[10] != "0" || datos[13] != "0" || datos[18] != "0")
-            LogPrint("Savedata LW legacy accessory totals cannot be split: player="
-                + datos[1] + "\n");
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "LW legacy accessory totals cannot be split player=" + datos[1]
+            );
     }
     else if (datos.size == 16)
     {
@@ -122,13 +123,13 @@ parse_weapons_line(linea)
             armas[index] = "0";
     }
 
-    LogPrint("Savedata LW parsed: player=" + datos[1]
+    scripts\sp\zom\save_game::savedata_telemetry("LW parsed: player=" + datos[1]
         + " tokens=" + datos.size
         + " weapon1=" + armas[0]
         + " weapon2=" + armas[1]
         + " weapon3=" + armas[15]
         + " clip3=" + armas[16]
-        + " stock3=" + armas[17] + "\n");
+        + " stock3=" + armas[17]);
 
     resultado = [];
     resultado[0] = datos[1];
@@ -261,7 +262,9 @@ init_weapons_cache_from_file(path)
             level.cache_nombres[index] = datos_armas[0];
             level.cache_datos[index] = datos_armas[1];
             
-            LogPrint("LW -> "+datos_armas[0]+" \n");
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "LW cache loaded player=" + datos_armas[0]
+            );
         }
     }
     fs_fclose(f);
@@ -327,7 +330,9 @@ init_perks_cache_from_file(path)
             level.cache_perks_nombres[index] = datos_perks[0];
             level.cache_perks_datos[index] = datos_perks[1];
             
-            LogPrint("LPe -> "+datos_perks[0]+" \n");
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "LPe cache loaded player=" + datos_perks[0]
+            );
         }
     }
     fs_fclose(f);
@@ -413,7 +418,9 @@ init_players_cache_from_file(path)
             level.cache_play_nombres[index] = datos_jugador[0];
             level.cache_play_stats[index] = datos_jugador[1];
             level.cache_play_pos[index] = datos_jugador[2];
-            LogPrint("LP -> "+datos_jugador[0]+" \n");
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "LP cache loaded player=" + datos_jugador[0]
+            );
         }
     }
     fs_fclose(f);

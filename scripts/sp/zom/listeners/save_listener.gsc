@@ -135,7 +135,7 @@ savedataDeleteAllPlayerSaveFiles(reason)
 
 savedataCleanupLog(message)
 {
-    LogPrint("Savedata cleanup: " + message + "\n");
+    scripts\sp\zom\save_game::savedata_telemetry("cleanup: " + message);
 }
 
 savedataRemoveFileIfOwned(path, reason)
@@ -394,8 +394,10 @@ savedataStoreMemorySnapshot(map_name, player_name, savedata)
     // -------------------------------------------------------------
     // LOGPRINT MEMORY SNAPSHOT
     // -------------------------------------------------------------
-    LogPrint("SM : " + player_name + "\n"
-        + savedataMemorySnapshotText(player_name, savedata) + "\n");
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "snapshot player=" + player_name + "\n"
+        + savedataMemorySnapshotText(player_name, savedata)
+    );
     return true;
 }
 
@@ -472,27 +474,33 @@ savedataRestorePerksAndWeapons(perks, weapons)
     if (weapons.size > 15)
         weapon_3 = weapons[15];
 
-    LogPrint("Savedata restore begin: player=" + player_name
+    scripts\sp\zom\save_game::savedata_telemetry("restore begin: player=" + player_name
         + " perks=" + perk_names
         + " additionalprimaryweapon_before=" + additional_perk_before
-        + " saved_weapon3=" + weapon_3 + "\n");
+        + " saved_weapon3=" + weapon_3);
 
     self scripts\sp\zom\listeners\listener_perks::add_perks(perks);
 
     additional_perk_after = "no";
     if (self HasPerk("specialty_additionalprimaryweapon"))
         additional_perk_after = "yes";
-    LogPrint("Savedata perks restored: player=" + player_name
+    scripts\sp\zom\save_game::savedata_telemetry("perks restored: player=" + player_name
         + " additionalprimaryweapon_after=" + additional_perk_after
-        + " waiting_seconds=2\n");
+        + " waiting_seconds=2");
 
     wait 2;
-    LogPrint("Savedata primary weapon restore start: player=" + player_name + "\n");
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "primary weapon restore start: player=" + player_name
+    );
     self scripts\sp\zom\listeners\listener_weapons::savedata_give_weapons(weapons);
-    LogPrint("Savedata primary weapon restore complete: player=" + player_name
-        + " saved_weapon3=" + weapon_3 + "\n");
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "primary weapon restore complete: player=" + player_name
+        + " saved_weapon3=" + weapon_3
+    );
     self scripts\sp\zom\listeners\listener_weapons::savedata_give_third_weapon(weapons);
-    LogPrint("Savedata restore sequence complete: player=" + player_name + "\n");
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "restore sequence complete: player=" + player_name
+    );
 }
 
 savedataWatchPlayerSaveCommand()

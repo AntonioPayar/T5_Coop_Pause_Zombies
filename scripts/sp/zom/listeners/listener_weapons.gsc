@@ -21,10 +21,92 @@ savedata_log_weapon_inventory(stage)
         weapon_names = weapon_names + weapon_list[i];
     }
 
-    LogPrint("Savedata inventory stage=" + stage
+    scripts\sp\zom\save_game::savedata_telemetry("inventory stage=" + stage
         + " player=" + player_name
         + " count=" + weapon_list.size
-        + " weapons=" + weapon_names + "\n");
+        + " weapons=" + weapon_names);
+}
+
+savedata_log_weapon_status(stage, weapon)
+{
+    weapon_list = self GetWeaponsList();
+    found = false;
+    for (i = 0; i < weapon_list.size; i++)
+    {
+        if (weapon_list[i] == weapon)
+            found = true;
+    }
+
+    clip = "n/a";
+    stock = "n/a";
+    found_text = "no";
+    if (found)
+    {
+        found_text = "yes";
+        clip = self GetWeaponAmmoClip(weapon);
+        stock = self GetWeaponAmmoStock(weapon);
+    }
+
+    player_name = "unknown";
+    if (IsDefined(self.savedataPlayerName) && self.savedataPlayerName != "")
+        player_name = self.savedataPlayerName;
+    else if (IsDefined(self.playername) && self.playername != "")
+        player_name = self.playername;
+
+    scripts\sp\zom\save_game::savedata_telemetry("weapon status stage=" + stage
+        + " player=" + player_name
+        + " weapon=" + weapon
+        + " present=" + found_text
+        + " clip=" + clip
+        + " stock=" + stock);
+}
+
+savedata_enforce_sticky_only()
+{
+    self endon("disconnect");
+    level endon("end_game");
+    level endon("intermission");
+
+    if (IsDefined(self.savedataStickyCleanupActive)
+        && self.savedataStickyCleanupActive)
+    {
+        return;
+    }
+
+    self.savedataStickyCleanupActive = true;
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "sticky cleanup started player=" + self.playername + " duration_seconds=20"
+    );
+
+    for (i = 0; i < 80; i++)
+    {
+        weapon_list = self GetWeaponsList();
+        has_sticky = false;
+        has_frag = false;
+        for (j = 0; j < weapon_list.size; j++)
+        {
+            if (weapon_list[j] == "sticky_grenade_zm")
+                has_sticky = true;
+            else if (weapon_list[j] == "frag_grenade_zm")
+                has_frag = true;
+        }
+
+        if (has_sticky && has_frag)
+        {
+            self savedata_log_weapon_status("before_delayed_frag_cleanup",
+                "frag_grenade_zm");
+            self TakeWeapon("frag_grenade_zm");
+            self savedata_log_weapon_status("after_delayed_frag_cleanup",
+                "frag_grenade_zm");
+        }
+
+        wait 0.25;
+    }
+
+    self.savedataStickyCleanupActive = false;
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "sticky cleanup complete player=" + self.playername
+    );
 }
 
 // ==============================================================================
@@ -34,6 +116,8 @@ savedata_give_weapon_with_ammunition( arma, clip, stock )
 {
     if( arma != "none" && arma != "" )
     {
+        self savedata_log_weapon_status("before_give", arma);
+
         // A. Dar el arma (con o sin camuflaje PaP)
         if( savedata_is_upgraded_weapon( arma ) ){
             opts_1 = self savedata_get_pap_opts( arma );
@@ -53,6 +137,7 @@ savedata_give_weapon_with_ammunition( arma, clip, stock )
             self GiveMaxAmmo( arma ); // Fallback: Llenar si no hay datos
         }
 
+        self savedata_log_weapon_status("after_give_and_ammo", arma);
     }
 }
 
@@ -82,6 +167,14 @@ savedata_give_weapons( lista_armas )
     clip_2 = int(lista_armas[10]);
     stock_2 = int(lista_armas[11]);
     ammo_monos = int(lista_armas[14]);
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "restore loadout request player=" + self.playername
+        + " weapon1=" + arma_primaria_1 + " ammo1=" + clip_1 + "/" + stock_1
+        + " weapon2=" + arma_primaria_2 + " ammo2=" + clip_2 + "/" + stock_2
+        + " lethal=" + granada_letal + " tactical=" + granada_tactica
+        + " mine=" + mina_trampa + " melee=" + cuchillo_melee
+        + " monkey_ammo=" + ammo_monos
+    );
 
     // 1. Cuchillo (Siempre primero)
     self GiveWeapon( cuchillo_melee );
@@ -137,24 +230,53 @@ savedata_give_weapons( lista_armas )
     // Granadas
     if( granada_letal != "none" )
     {
+        self savedata_log_weapon_status("before_lethal_give", granada_letal);
+        if (granada_letal == "sticky_grenade_zm")
+        {
+            self savedata_log_weapon_status("before_clear_frag_for_sticky",
+                "frag_grenade_zm");
+            self TakeWeapon("frag_grenade_zm");
+            self savedata_log_weapon_status("after_clear_frag_for_sticky",
+                "frag_grenade_zm");
+        }
+
         self GiveWeapon( granada_letal );
-        self SetWeaponAmmoClip( granada_letal, 2 ); 
+        if (granada_letal == "sticky_grenade_zm")
+        {
+            self GiveMaxAmmo(granada_letal);
+            self thread savedata_enforce_sticky_only();
+        }
+        else
+            self SetWeaponAmmoClip( granada_letal, 2 );
+        self savedata_log_weapon_status("after_lethal_give", granada_letal);
     }
 
     // Monos
     if( granada_tactica == "zombie_cymbal_monkey" )
     {
+        self savedata_log_weapon_status("before_tactical_give", granada_tactica);
         self maps\_zombiemode_weap_cymbal_monkey::player_give_cymbal_monkey();
         if( IsDefined(ammo_monos) && int(ammo_monos) >= 0 )
         {
             self SetWeaponAmmoClip( "zombie_cymbal_monkey", int(ammo_monos) );
         }
+        self savedata_log_weapon_status("after_tactical_give", granada_tactica);
     }
 
     // Claymores
     if( mina_trampa == "claymore_zm" )
     {
+        self savedata_log_weapon_status("before_mine_setup", mina_trampa);
         self maps\_zombiemode_claymore::claymore_setup();
+        self savedata_log_weapon_status("after_mine_setup", mina_trampa);
+    }
+    else if (mina_trampa == "spikemore_zm")
+    {
+        self savedata_log_weapon_status("before_mine_give", mina_trampa);
+        self GiveWeapon(mina_trampa);
+        self SetActionSlot(4, "weapon", mina_trampa);
+        self GiveMaxAmmo(mina_trampa);
+        self savedata_log_weapon_status("after_mine_give", mina_trampa);
     }
 
     self savedata_log_weapon_inventory("after_primary_weapons");
@@ -184,19 +306,20 @@ savedata_give_third_weapon( lista_armas )
     if (self HasPerk("specialty_additionalprimaryweapon"))
         additional_perk = "yes";
 
-    LogPrint("Savedata third weapon request: player=" + player_name
+    scripts\sp\zom\save_game::savedata_telemetry("third weapon request: player=" + player_name
         + " array_size=" + lista_armas.size
         + " weapon=" + arma_3
         + " clip=" + clip_3
         + " stock=" + stock_3
-        + " additionalprimaryweapon=" + additional_perk + "\n");
+        + " additionalprimaryweapon=" + additional_perk);
     self savedata_log_weapon_inventory("before_third_weapon");
 
     // --- ENTREGA ---
     if( arma_3 != "none" && arma_3 != "" )
     {
-        LogPrint("Savedata third weapon give_start: player=" + player_name
-            + " weapon=" + arma_3 + "\n");
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "third weapon give_start player=" + player_name + " weapon=" + arma_3
+        );
         savedata_give_weapon_with_ammunition(
             arma_3, clip_3, stock_3
         );
@@ -217,25 +340,27 @@ savedata_give_third_weapon( lista_armas )
         {
             actual_clip = self GetWeaponAmmoClip(arma_3);
             actual_stock = self GetWeaponAmmoStock(arma_3);
-            LogPrint("Savedata third weapon result: player=" + player_name
+            scripts\sp\zom\save_game::savedata_telemetry("third weapon result: player=" + player_name
                 + " weapon=" + arma_3
                 + " present=yes"
                 + " clip=" + actual_clip
-                + " stock=" + actual_stock + "\n");
+                + " stock=" + actual_stock);
         }
         else
         {
-            LogPrint("Savedata third weapon result: player=" + player_name
+            scripts\sp\zom\save_game::savedata_telemetry("third weapon result: player=" + player_name
                 + " weapon=" + arma_3
-                + " present=no\n");
+                + " present=no");
         }
 
         self savedata_log_weapon_inventory("after_third_weapon");
     }
     else
     {
-        LogPrint("Savedata third weapon skipped: player=" + player_name
-            + " reason=no_saved_third_weapon\n");
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "third weapon skipped player=" + player_name
+            + " reason=no_saved_third_weapon"
+        );
     }
 }
 

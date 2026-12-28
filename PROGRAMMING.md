@@ -32,6 +32,8 @@ All runtime GSC code is under `scripts\sp\zom\`.
 
 `level.save_load_file` selects the persistence mode: `1` enables the existing file-backed save/load flow and its cleanup; `0` disables all save-file reads, writes, and deletion, using only in-memory snapshots. Keep the default at `1` to preserve current file behavior. Memory-only mode starts with an empty cache and does not import old disk saves.
 
+`level.save_load_telemetry` controls savedata diagnostic output: `1` enables the gated `LogPrint` telemetry and `0` disables it. It is currently enabled in `main.gsc`. The helper logs capture-time perk checks and weapon classifications, serialized snapshots and parsed loads, each restore request, perk give results, and weapon/equipment inventory and ammo checks. Search `games_mp.log` for `Savedata telemetry:`. The setting is initialized when the map reaches `begin_spawning`; change it in `main.gsc` before starting a match.
+
 `savedataInitializeSession()` clears the tracked save-path array and in-memory snapshot cache, then resets the session flags. It uses `level.round_number` when defined and otherwise treats the round as 1. If the starting round is less than the threshold, it sets `level.savedataSkipLoadThisSession = true`; otherwise loading remains enabled.
 
 **Important current configuration:** the checked-in threshold is **0**, not 10. The authoritative assignment is in `main.gsc`. Change it there if the intended policy changes; fresh-session load behavior and automatic-save eligibility depend on it, and file cleanup applies only in file mode.
@@ -127,7 +129,8 @@ The parser reads the first 11 fields as before and the active save loader requir
 LPe|player_name|perk_1|perk_2|perk_3|perk_4
 ```
 
-The parser requires at least 6 tokens. The writer checks a fixed perk list (`specialty_armorvest`, `specialty_fastreload`, `specialty_rof`, `specialty_quickrevive`, `specialty_additionalprimaryweapon`) and stores at most four. If all five are present, the fixed ordering determines which four are saved.
+The parser requires at least 6 tokens. The writer checks a fixed perk list, including the DLC's `specialty_flakjacket` (PhD Flopper), `specialty_bulletaccuracy` (Deadshot Daiquiri), and `specialty_longersprint` (Stamin-Up), and stores at most four.
+These three map perks are prioritized before the standard T5 perks.
 
 ### `LW` — weapon inventory and ammunition
 
@@ -135,9 +138,9 @@ The parser requires at least 6 tokens. The writer checks a fixed perk list (`spe
 LW|player_name|primary_1|primary_2|lethal|tactical|claymore|melee|clip_1|stock_1|clip_2|stock_2|monkey_clip|primary_3|clip_3|stock_3
 ```
 
-The writer stores up to three primary firearms and their normal clip/reserve counts. It does not save or restore ammunition for alternate/attachment weapons. The known M16 launcher pair is handled directionally: `m16_gl_upgraded_zm` is the primary firearm, while `gl_m16_upgraded_zm` does not consume a primary slot. Transient melee states (`zombie_bowie_flourish` and `zombie_knuckle_crack`) are also excluded.
+The writer stores up to three primary firearms and their normal clip/reserve counts. It does not save or restore ammunition for alternate/attachment weapons. The known M16 launcher pair is handled directionally: `m16_gl_upgraded_zm` is the primary firearm, while `gl_m16_upgraded_zm` does not consume a primary slot. `spikemore_zm` is stored as mine equipment, and `sticky_grenade_zm` as a lethal grenade, so neither consumes a primary slot. Spikemore is restored with its default maximum ammo. Transient melee states (`zombie_bowie_flourish` and `zombie_knuckle_crack`) are also excluded.
 
-The current row has 16 tokens. The parser continues to accept the prior 19-token and 22-token experimental layouts; only normal firearm ammunition is restored from them. A saved third weapon is restored from inventory data even if `specialty_additionalprimaryweapon` was not restored. Loading is sequential: perks are restored first, followed by a two-second delay, then the first two firearms and the saved third firearm. `savedataLoadComplete` remains false until this sequence finishes. Some equipment values are reconstructed with fixed game logic rather than saved as independent state; for example, lethal grenade ammunition is set to two when restored.
+The current row has 16 tokens. The parser continues to accept the prior 19-token and 22-token experimental layouts; only normal firearm ammunition is restored from them. A saved third weapon is restored from inventory data even if `specialty_additionalprimaryweapon` was not restored. Loading is sequential: perks are restored first, followed by a two-second delay, then the first two firearms and the saved third firearm. `savedataLoadComplete` remains false until this sequence finishes. Some equipment values are reconstructed with fixed game logic rather than saved as independent state: frag grenades are restored with two, while sticky grenades and Spikemore are restored with their maximum ammo.
 
 To trace restoration in `games_mp.log`, search for `Savedata LW parsed`, `Savedata capture excluded attached weapon`, `Savedata restore begin`, and `Savedata third weapon result`. The inventory stage lines show whether the third firearm remains after the next capture; the third-weapon result reports presence and observed clip/reserve ammo.
 

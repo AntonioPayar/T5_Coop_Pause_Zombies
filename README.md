@@ -81,7 +81,7 @@ The internal loadout array uses these indices:
 | Index | Meaning |
 | :---: | :--- |
 | `0`, `1` | First and second primary weapons |
-| `2`–`5` | Lethal grenade, tactical equipment, claymore, and melee weapon |
+| `2`–`5` | Lethal grenade (including `sticky_grenade_zm`), tactical equipment, mine (including `spikemore_zm`), and melee weapon |
 | `6`, `7` | First weapon's clip and reserve ammo |
 | `10`, `11` | Second weapon's clip and reserve ammo |
 | `14` | Cymbal monkey ammo |
