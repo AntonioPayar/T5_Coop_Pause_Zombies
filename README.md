@@ -61,6 +61,7 @@ The `level.save_load_file` selector described below is part of the multi-file so
    ```
 
 5. Start a private match ( ZOMBIES->ONLINE->PRIVATE MATCH ) on the map of your choice
+https://github.com/user-attachments/assets/3a0e9ebe-8703-4a85-b692-8f8e8a84ee5c
 
 6. When starting the game, a message should appear in the top-left corner stating "Mod Coop Pause Zombies loaded."
 
@@ -121,7 +122,10 @@ This example shows the player state saved when Player 2 leaves a cooperative mat
 | Position | `-1303, -249, 2` |
 | View angles | `0, 176, 0` |
 
-![Player 2 before leaving the match](images/mod_leave_pov_blue_before.gif)
+
+
+https://github.com/user-attachments/assets/a4e589c5-8f6d-4345-adb5-217a0faf79fb
+
 
 Player 2 then leaves the session.
 
@@ -131,23 +135,31 @@ When Player 2 rejoins, they wait for the remaining zombie in the round to be kil
 
 **Rejoining player's view**
 
-![Player 2's view when rejoining](images/mod_join_pov_blue_before.gif)
+
+
+https://github.com/user-attachments/assets/012b7485-3353-4e17-a326-dd9a85dc7ca2
+
 
 **Host's view**
 
-![Host's view when Player 2 rejoins](images/mod_join_pov_white.gif)
+
+
+https://github.com/user-attachments/assets/b0b3612e-7f26-4039-aba7-6ae96fddcf85
+
 
 ### Resultado Final
 
 ### Before
-![Player 2 Weapons and equipment](images\Before_Weapons.png)
+<img width="1123" height="158" alt="Before_Weapons" src="https://github.com/user-attachments/assets/26b515e1-b211-45ed-984a-a56f7b39f74d" />
+
 ### After
-![Player 2 Weapons and equipment](images\After_Weapons.png)
+<img width="1039" height="172" alt="After_Weapons" src="https://github.com/user-attachments/assets/baed93b6-b3f2-490b-950d-c8ccf24bd7d9" />
 
 ### Before
-![Player 2 Statistics](images\Before_stats.png)
+<img width="932" height="128" alt="Before_stats" src="https://github.com/user-attachments/assets/02978a58-e3cc-4d5a-806f-69c50e3ec114" />
+
 ### After
-![Player 2 Statistics](images\After_stats.png)
+<img width="1025" height="123" alt="After_stats" src="https://github.com/user-attachments/assets/ab0ef687-73e3-4a35-b6f2-e078da3ca903" />
 
 
 ## Map and gameplay notes
