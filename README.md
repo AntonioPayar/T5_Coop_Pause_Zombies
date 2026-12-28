@@ -1,170 +1,222 @@
-# T5 Co-op Pause Zombies
+<div align="center">
 
-A Plutonium T5 Zombies mod for cooperative play. The current scripts provide per-player save/load support for player progress and coordinate player spawning while saved data is being restored. The project is intended for Zombies maps; it has been tested on Kino der Toten (`zombie_theater`). Other maps have not been fully verified.
+<img src="images/icon_rejoin_sync.png" alt="T5_Rejoin_Sync Logo" width="120" />
 
-## What it saves
+# T5 Co-op Pause Zombies (`T5_Rejoin_Sync`)
 
-Each player's snapshot can contain:
+**Cooperative State Persistence & Rejoin Synchronization for Plutonium T5 (Call of Duty: Black Ops) Zombies**
 
-- Current and lifetime score, kills, downs, headshots, and revives.
-- Player position and view angles.
-- Perks, up to four.
-- Weapons and selected ammunition counts, including the optional third weapon.
+![Version](https://img.shields.io/badge/version-1.0.1-blue?style=flat-square)
+![Platform](https://img.shields.io/badge/platform-Plutonium%20T5-orange?style=flat-square)
+![Status](https://img.shields.io/badge/status-DEMO-yellow?style=flat-square)
+![Language](https://img.shields.io/badge/language-GSC-lightgrey?style=flat-square)
 
-The snapshot is stored as `<playername>.txt` through Plutonium's script file system. This is a **player-state snapshot**, not a full world save: it does not save the round number, zombies, map state, or other players' world state.
+</div>
 
-The mod is designed to keep background work bounded: it does not poll every frame or run per-zombie save logic. Player save monitors wait between checks and end when the player disconnects or the game ends. This keeps overhead low for long cooperative sessions, but it is not a performance benchmark or a guarantee of acceptance by any competitive leaderboard. Check the rules of the event or leaderboard before using save/load.
+---
 
+> [!WARNING]
+> **Official SHA-256 Checksum — `T5_Rejoin_Sync.gsc` (`v1.0.1`)**
+> ```text
+> aff79155a1974e5b37a931ac712c0918a10a70a8a6b098e4d9315ff1e646f476  T5_Rejoin_Sync.gsc
+> ```
+> Verify this exact hash before use to ensure script integrity and competitive compliance.
+
+## Overview
+In *Call of Duty: Black Ops* (T5) Zombies, private matches allow players to leave and rejoin sessions. However, the original game architecture resets reconnecting players to a default state—wiping their weapons, perks, points, and match statistics.
+
+**T5_Rejoin_Sync** addresses this structural limitation by implementing **per-player state snapshots** and spawn synchronization for cooperative play. It is built to:
+- Serve as a quality-of-life facilitator for cooperative **Zombie Records** attempts.
+- Recover player progress after client-side disconnects or network drops (non-host).
+- Eliminate the need to restart an entire high-round session when a teammate drops out.
+
+> [!CAUTION]
+> **DEMO Phase & Leaderboard Compliance**
+> This mod is currently in a **DEMO** state. Always check the specific rules of your event or competitive leaderboard before using save/load features. Bounded background monitoring keeps overhead low, but this is not a performance benchmark or a guarantee of leaderboard acceptance.
+
+> [!NOTE]
+> **Pause Key Behavior**
+> The current GSC scripts do not register a custom pause key or implement a separate pause handler. Use the native pause functionality provided by your T5/Plutonium setup.
+
+---
+
+## How It Works & What It Saves
+
+The mod captures a **player-state snapshot** for every connected player at regular intervals, storing it in memory (and optionally persisting it to disk). Player save monitors wait between checks and terminate cleanly when a player disconnects or the match ends.
+
+### Snapshot Data
+| Category | Saved Fields |
+| :--- | :--- |
+| **Statistics** | Current score, lifetime (total) score, kills, downs, headshots, and revives |
+| **Transform** | World position (`origin`) and camera orientation (`view angles`) |
+| **Perks** | Up to **4** active perks |
+| **Loadout** | Primary/secondary weapons, optional **3rd weapon** (Mule Kick), equipment, and ammo counts |
+| **Metadata** | Player name and active map identifier (prevents cross-map or cross-player restores) |
+
+### In-Memory Snapshot Structure
+
+Snapshots are stored in memory inside the following dictionary variable: `level.<VARIABLE_NAME_HERE>` *(replace with your exact variable name)*.
+
+- **Key:** Player identifier (e.g., player name or client entity ID)
+- **Value:** Serialized snapshot string containing the player's state
+
+```text
+// Example serialized snapshot string format (replace with your exact delimiter/format)
+"map:zombie_theater|score:10510|total:13960|kills:84|downs:0|headshots:12|revives:4|pos:-1303,-249,2|ang:0,176,0|perks:specialty_armorvest,specialty_fastreload,specialty_quickrevive,specialty_additionalprimaryweapon|..."
+
+> [!TIP]
+> **Background Polling Interval**
+> Snapshots are captured automatically every **5 seconds** *(note: verify whether your build uses 5s or 10s intervals and keep this consistent across the README)*.
+
+---
+
+The mod is designed to keep background work bounded haciendo smapshots como los anteriores de todos los jugadores presentes en la partida cada 5 segundos.
+
+Player save monitors wait between checks and end when the player disconnects or the game ends. This keeps overhead low for long cooperative sessions, but it is not a performance benchmark or a guarantee of acceptance by any competitive leaderboard. 
+
+(añdir banner .md informado de esto)
+Check the rules of the event or leaderboard before using save/load y usalo sabiendo que esta en fase DEMO.
+(añdir banner .md informado de esto)
+
+(añdir banner .md informado de esto)
 The current GSC files do not register a custom pause key or implement a separate pause handler. Use the pause functionality available in your T5/Plutonium setup.
+(añdir banner .md informado de esto)
+
+---
 
 ## Installation
 
-There are two ways to load the scripts. Choose one method.
+Choose **one** of the two installation methods below.
 
-### Option 1: Mod folder
+### Option 1: Single GSC in `raw/scripts/sp` *(Recommended)*
 
-1. Close T5 and stop any running server.
-2. Copy the complete `T5_Coop_Pause_Zombies` folder into:
-
-   ```text
-   %LOCALAPPDATA%\Plutonium\storage\t5\mods\T5_Coop_Pause_Zombies
-   ```
-
-   Keep the existing `scripts\sp\zom\...` directory structure intact.
-3. Enable the mod using your existing T5/server configuration.
-4. For file-backed saves (`level.save_load_file = 1` in `main.gsc`), enable script file I/O:
-
-   ```text
-   set scr_allowFileIo 1
-   ```
-
-   Put the setting in the server configuration if it must persist across restarts. Memory-only mode (`level.save_load_file = 0`) does not use this dvar.
-5. Start a T5 Zombies map. Kino der Toten is commonly launched as `zombie_theater`.
-
-### Option 2: Single GSC in the raw scripts folder
-
-The `level.save_load_file` selector described below is part of the multi-file source installation (Option 1). The standalone release is a separate build and must be updated separately to support memory-only mode.
+Ideal for players who just want to drop in the release build and play.
 
 1. Close T5 and stop any running server.
-2. Download `T5_Rejoin_Sync.gsc` from the project's GitHub Release. You only
-   need that file; there is no need to download the repository or run Python.
-3. Copy the downloaded file to:
-
+2. Download `T5_Rejoin_Sync.gsc` from the repository's **Releases** page. *(No repository clone or Python required.)*
+3. Copy the file into:
    ```text
    %LOCALAPPDATA%\Plutonium\storage\t5\raw\scripts\sp
    ```
-
-4. If save/load is needed, enable script file I/O:
-
+4. If file-backed save/load is required, enable script file I/O in your console or config:
    ```text
    set scr_allowFileIo 1
    ```
+5. Launch a private match (`ZOMBIES -> ONLINE -> PRIVATE MATCH`) on your chosen map:
 
-5. Start a private match ( ZOMBIES->ONLINE->PRIVATE MATCH ) on the map of your choice
-https://github.com/user-attachments/assets/3a0e9ebe-8703-4a85-b692-8f8e8a84ee5c
+   https://github.com/user-attachments/assets/3a0e9ebe-8703-4a85-b692-8f8e8a84ee5c
 
-6. When starting the game, a message should appear in the top-left corner stating "Mod Coop Pause Zombies loaded."
+6. Confirm the installation by checking the top-left corner on match start for:
+   ```text
+   Mod Coop Pause Zombies loaded.
+   ```
 
+<details>
+<summary><b>Option 2: Mod Folder (For Testing & Development)</b></summary>
 
-> [!WARNING]
-> SHA-256 checksum for `T5_Rejoin_Sync.gsc`, version **1.0.1**:
-> `aff79155a1974e5b37a931ac712c0918a10a70a8a6b098e4d9315ff1e646f476  T5_Rejoin_Sync.gsc`
->
-> Verify the downloaded file's checksum before installing it. Update this value
-> when publishing a release with a different GSC.
+1. Close T5 and stop any running server.
+2. Copy the complete `T5_Coop_Pause_Zombies` folder into:
+   ```text
+   %LOCALAPPDATA%\Plutonium\storage\t5\mods\T5_Coop_Pause_Zombies
+   ```
+   Keep the existing `scripts\sp\zom\...` directory structure intact.
+3. Enable the mod using your T5/server configuration.
+4. For file-backed saves (`level.save_load_file = 1` in `main.gsc`), enable script file I/O:
+   ```text
+   set scr_allowFileIo 1
+   ```
+   Add this to your server configuration if it must persist across restarts. Memory-only mode (`level.save_load_file = 0`) does not require this dvar.
+5. Launch a T5 Zombies map (e.g., Kino der Toten as `zombie_theater`).
 
-## Using saves
+</details>
 
-- **Save mode:** `main.gsc` sets `level.save_load_file = 1` by default. Set it to `0` to disable file reads, writes, and cleanup, and use only the host's in-memory snapshots. In memory-only mode, data is available only for the current running game/script session and is lost on restart.
-- **Manual save:** use the player command `save_game` after the player has spawned and loading has finished.
-- **Automatic save:** the mod checks every 10 seconds per player. Automatic saves are allowed once the current round reaches `level.savedataRoundThreshold`.
-- **Current threshold:** `main.gsc` currently sets this to round **0**. Change that assignment if a different threshold is intended.
-- When a session starts below the threshold, the mod treats it as a new game and skips loading old disk saves. In file mode, it also removes the connecting player's old `<playername>.txt` file. Memory-only snapshots created later in that running session can still be used for reconnects.
-- Each save records the map and player name. A save is applied only for the same player on the same map; mismatched saves are left unapplied.
-- A disk save loaded in file mode is removed after it is applied, while a validated in-memory copy remains available for reconnects during the current session.
-- On `end_game` or `intermission`, the mod attempts to remove tracked player saves and any matching save files it can enumerate.
+---
 
+## Configuration & Usage
+
+| Setting / Command | Default | Description |
+| :--- | :--- | :--- |
+| `level.save_load_file` | `1` | **`1`**: File-backed + in-memory saves. **`0`**: Memory-only mode (lost on restart/script reload). *Note: Applies to multi-file source builds; standalone releases must be updated separately.* |
+| `level.savedataRoundThreshold` | `0` | Minimum round required before automatic saves trigger. Sessions starting below this threshold are treated as new games. |
+| `save_game` | Command | Manually triggers a state snapshot after the player has spawned and loading has completed. |
+
+### Save Lifecycle Rules
+- **Validation:** Each save records both the **map** and **player name**. Mismatched saves are ignored and left unapplied.
+- **New Game Cleanup:** When a session starts below `level.savedataRoundThreshold`, old disk saves (`<playername>.txt`) are skipped and removed in file mode.
+- **Post-Restore Cleanup:** Once a disk save is loaded and applied, the file is deleted while a validated in-memory copy remains available for subsequent reconnects during the same session.
+- **Match End:** On `end_game` or `intermission`, the mod attempts to clear all tracked in-memory snapshots and any enumerable save files.
+
+---
 ## Example: Leaving and Rejoining a Match
 
-This example shows the player state saved when Player 2 leaves a cooperative match and restored when they rejoin.
+The following walkthrough demonstrates **Player 2** leaving a cooperative match and rejoining with their state fully restored.
 
-### State when leaving
+### 1. State Before Leaving
 
-**Perks**
+| Perks |
+| :--- |
+| `specialty_armorvest`, `specialty_fastreload`, `specialty_quickrevive`, `specialty_additionalprimaryweapon` |
 
-`specialty_armorvest`, `specialty_fastreload`, `specialty_quickrevive`, `specialty_additionalprimaryweapon`
+| Weapon / Equipment | Saved Ammunition Fields |
+| :--- | :--- |
+| `mp40_upgraded_zm` | `43 : 0` |
+| `pm63_upgraded_zm` | `25 : 45` |
+| `ak74u_zm` | `20 : 142` |
+| `zombie_cymbal_monkey` | `1` |
+| `claymore_zm` | `2` |
+| `bowie_knife_zm` | `None` |
 
-**Weapons and equipment**
-
-| Item | Saved ammunition fields |
-| --- | --- |
-| `mp40_upgraded_zm` | 43 : 0 |
-| `pm63_upgraded_zm` | 25 : 45 |
-| `ak74u_zm` | 20 : 142 |
-| `zombie_cymbal_monkey` | 1 |
-| `claymore_zm` | 2 |
-| `bowie_knife_zm` | None |
-
-
-**Statistics**
-
-| Statistic | Value |
-| --- | ---: |
-| Total points | 13,960 |
-| Current points | 10,510 |
-| Kills | 84 |
-| Downs | 0 |
-| Headshots | 12 |
-| Revives | 4 |
-
-| Player state | Saved value |
-| --- | --- |
-| Position | `-1303, -249, 2` |
-| View angles | `0, 176, 0` |
-
-
+| Statistic | Value | Player State | Saved Value |
+| :--- | ---: | :--- | :--- |
+| Total points | `13,960` | Position | `-1303, -249, 2` |
+| Current points | `10,510` | View angles | `0, 176, 0` |
+| Kills | `84` | | |
+| Downs | `0` | | |
+| Headshots | `12` | | |
+| Revives | `4` | | |
 
 https://github.com/user-attachments/assets/a4e589c5-8f6d-4345-adb5-217a0faf79fb
 
 
-Player 2 then leaves the session.
+*Player 2 disconnects from the session.*
 
-### Rejoining the match
+### 2. Rejoining the Match
 
-When Player 2 rejoins, they wait for the remaining zombie in the round to be killed. The saved weapons, perks, statistics, position, and view angles are then restored.
+Upon rejoining, Player 2 waits for the remaining zombie in the round to be eliminated. Once respawned, their weapons, perks, statistics, position, and view angles are automatically restored.
 
-**Rejoining player's view**
-
-
-
-https://github.com/user-attachments/assets/012b7485-3353-4e17-a326-dd9a85dc7ca2
+| Rejoining Player's View | Host's View |
+| :---: | :---: |
+| https://github.com/user-attachments/assets/012b7485-3353-4e17-a326-dd9a85dc7ca2 | https://github.com/user-attachments/assets/b0b3612e-7f26-4039-aba7-6ae96fddcf85 |
 
 
-**Host's view**
+### 3. Before vs. After Comparison
 
+#### Weapons
+| Before Leaving | After Rejoining |
+| :---: | :---: |
+| <img width="1123" height="158" alt="Before_Weapons" src="https://github.com/user-attachments/assets/26b515e1-b211-45ed-984a-a56f7b39f74d" /> | <img width="1039" height="172" alt="After_Weapons" src="https://github.com/user-attachments/assets/baed93b6-b3f2-490b-950d-c8ccf24bd7d9" /> |
 
+#### Statistics
+| Before Leaving | After Rejoining |
+| :---: | :---: |
+| <img width="932" height="128" alt="Before_stats" src="https://github.com/user-attachments/assets/02978a58-e3cc-4d5a-806f-69c50e3ec114" /> | <img width="1025" height="123" alt="After_stats" src="https://github.com/user-attachments/assets/ab0ef687-73e3-4a35-b6f2-e078da3ca903" /> |
 
-https://github.com/user-attachments/assets/b0b3612e-7f26-4039-aba7-6ae96fddcf85
+---
 
+## Current Status & Roadmap
 
-### Resultado Final
+- **Testing Scope:** Primarily tested on **Kino der Toten** (`zombie_theater`) with 2 players disconnecting/rejoining across **Rounds 1–20**.
+- **Known Limitations:**
+  > [!IMPORTANT]
+  > Easter Egg progression steps and key items are **not** saved. Leaving a match while holding quest items may prevent completion of the Easter Egg.
 
-### Before
-<img width="1123" height="158" alt="Before_Weapons" src="https://github.com/user-attachments/assets/26b515e1-b211-45ed-984a-a56f7b39f74d" />
+### TODO
+- [ ] Persist and restore each player's assigned **character model** on rejoin.
+- [ ] Add save/restore support for **alt-fire / underbarrel special ammo** (e.g., M16 grenade launcher, AUG shotgun).
 
-### After
-<img width="1039" height="172" alt="After_Weapons" src="https://github.com/user-attachments/assets/baed93b6-b3f2-490b-950d-c8ccf24bd7d9" />
+---
 
-### Before
-<img width="932" height="128" alt="Before_stats" src="https://github.com/user-attachments/assets/02978a58-e3cc-4d5a-806f-69c50e3ec114" />
+## Contributing & Feedback
 
-### After
-<img width="1025" height="123" alt="After_stats" src="https://github.com/user-attachments/assets/ab0ef687-73e3-4a35-b6f2-e078da3ca903" />
-
-
-## Map and gameplay notes
-
-Kino is the only map confirmed by testing. Map-specific weapon names, perk behavior, spawn coordinates, and game events can differ elsewhere, so test another map before relying on save/load in a long run.
-
-Because loading restores a player's position, inventory, perks, and statistics, it can alter normal run conditions. It does not reconstruct the full round or world. Use it only where the host and the applicable competitive rules allow it.
+This project is **open source**. Bug reports, feedback, and feature suggestions are welcome—feel free to open a ticket in the [Issues](../../issues) section of this repository.
 
