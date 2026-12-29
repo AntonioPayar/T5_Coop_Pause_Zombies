@@ -2,6 +2,56 @@
 #include common_scripts\utility;
 #include maps\_zombiemode_utility;
 
+remove_all_perks()
+{
+    perk_list = [];
+    perk_list[0] = "specialty_flakjacket";
+    perk_list[1] = "specialty_deadshot";
+    perk_list[2] = "specialty_longersprint";
+    perk_list[3] = "specialty_armorvest";
+    perk_list[4] = "specialty_fastreload";
+    perk_list[5] = "specialty_rof";
+    perk_list[6] = "specialty_quickrevive";
+    perk_list[7] = "specialty_additionalprimaryweapon";
+
+    removed_perks = "";
+    remaining_perks = "";
+    for (i = 0; i < perk_list.size; i++)
+    {
+        perk = perk_list[i];
+        if (self HasPerk(perk))
+        {
+            self UnsetPerk(perk);
+            if (self HasPerk(perk))
+            {
+                if (remaining_perks != "")
+                    remaining_perks = remaining_perks + ",";
+                remaining_perks = remaining_perks + perk;
+            }
+            else
+            {
+                if (removed_perks != "")
+                    removed_perks = removed_perks + ",";
+                removed_perks = removed_perks + perk;
+            }
+        }
+    }
+
+    player_name = "unknown";
+    if (IsDefined(self.savedataPlayerName) && self.savedataPlayerName != "")
+        player_name = self.savedataPlayerName;
+    else if (IsDefined(self.playername) && self.playername != "")
+        player_name = self.playername;
+
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "downed perk removal player=" + player_name
+        + " removed=" + removed_perks
+        + " remaining=" + remaining_perks
+    );
+    if (remaining_perks != "")
+        Print("Savedata: could not remove downed player's perks: " + remaining_perks);
+}
+
 add_perks(lista_perks)
 {
     jugadores = GetPlayers();

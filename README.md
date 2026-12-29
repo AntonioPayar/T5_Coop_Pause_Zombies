@@ -72,7 +72,7 @@ The `snapshot` is an array, not a serialized string:
 | `snapshot[0]` | Statistics array: `[total_score, score, kills, downs, headshots, revives]` |
 | `snapshot[1]` | Up to four perk names |
 | `snapshot[2]` | Internal weapon/loadout array, described below |
-| `snapshot[3]` | Position and orientation: `[origin, angles]`, each a three-number vector |
+| `snapshot[3]` | Optional position and orientation: `[origin, angles]`, each a three-number vector; empty when transform restoration is intentionally skipped |
 | `snapshot[4]` | Map name; checked when the snapshot is read |
 | `snapshot[5]` | Player entity number captured for metadata |
 
@@ -97,9 +97,19 @@ LPe|player|perk_1|perk_2|perk_3|perk_4
 LW|player|primary_1|primary_2|lethal|tactical|claymore|melee|clip_1|stock_1|clip_2|stock_2|monkey_clip|primary_3|clip_3|stock_3
 ```
 
+After a full death, file-mode `LP` coordinate fields are written as `none|none`. The map name remains only as snapshot-validation metadata; it is not applied as player state.
+
 > [!TIP]
 > **Autosave Interval**
 > The current configuration sets `level.secondsAutosaveThreshold` to **5 seconds**.
+
+### Situations Where Data Is Not Saved
+
+- **Player is downed:** all active perks are removed, and automatic/manual saves are skipped so a temporary downed state cannot replace the last valid snapshot. Saving resumes after `player_revived`.
+- **Player dies fully (`death` or `bled_out`):** perks, weapons/ammo, Moon equipment, position, and angles are cleared from the saved state. Statistics remain loadable. On respawn, the game chooses the spawn position and default loadout because restoration skips absent transform, perk, and weapon data. The map name remains only to validate that the snapshot belongs to the current map; in file mode the owned save is validated and rewritten instead of being deleted.
+- **Player is still loading or session startup is not ready:** saving waits for `savedataLoadComplete` and the startup gate.
+- **Automatic-save round threshold is not reached:** periodic saves wait until `level.round_number` meets `level.savedataRoundThreshold`; manual saves are not round-gated.
+- **File I/O is disabled in file mode:** disk saves cannot be written and death cleanup cannot rewrite the saved loadout; the failure is reported.
 
 ---
 

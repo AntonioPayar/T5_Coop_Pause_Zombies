@@ -30,10 +30,14 @@ savedataInitializePlayer(player)
     player.savedataLoadComplete = false;
     player.savedataHasSavegame = false;
     player.savedataApplied = false;
+    player.savedataIsDowned = false;
+    player.savedataIsDead = false;
 
     player thread savedataWatchPlayerSpawned();
     player thread savedataWatchPlayerSaveCommand();
     player thread savedataWatchPeriodicSave();
+    player thread savedataWatchPlayerDowned();
+    player thread savedataWatchPlayerDeath();
 }
 
 savedataInitializeSession()
@@ -311,8 +315,21 @@ savedataLoadPlayer()
         map_equipment = savedata[6];
 
     self.savedataApplied = true;
-    self SetOrigin(self.savedataPosition[0]);
-    self SetPlayerAngles(self.savedataPosition[1]);
+    if (savedataHasValidPosition(self.savedataPosition))
+    {
+        self SetOrigin(self.savedataPosition[0]);
+        self SetPlayerAngles(self.savedataPosition[1]);
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "position restored player=" + player_name
+        );
+    }
+    else
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "position restore skipped player=" + player_name
+            + " reason=no_saved_position_or_angles"
+        );
+    }
     self scripts\sp\zom\listeners\listener_statistics::apply_stats(self.savedataStats);
     self savedataRestorePerksAndWeapons(
         self.savedataPerks, self.savedataWeapons, map_equipment
@@ -459,38 +476,275 @@ savedataClearMemorySnapshot(map_name, player_name)
     level.savedataCache[map_name] = map_cache;
 }
 
+savedataClearPlayerLoadoutOnDeath(player)
+{
+    if (!IsDefined(player))
+        return false;
+
+    player_name = player.savedataPlayerName;
+    if (!IsDefined(player_name) || player_name == "")
+        player_name = player.playername;
+    if (!IsDefined(player_name) || player_name == "")
+        player_name = "" + player GetGuid();
+
+    map_name = GetDvar("mapname");
+    memory_snapshot = [];
+    if (IsDefined(map_name) && map_name != "")
+        memory_snapshot = savedataGetMemorySnapshot(map_name, player_name);
+
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "death loadout cleanup started player=" + player_name
+    );
+
+    if (IsDefined(memory_snapshot) && memory_snapshot.size >= 5)
+    {
+        memory_snapshot = savedataClearSnapshotAfterDeath(memory_snapshot);
+        if (!savedataStoreMemorySnapshot(map_name, player_name, memory_snapshot))
+            return false;
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "death loadout and transform cleared in memory; stats retained player="
+            + player_name
+        );
+    }
+
+    if (IsDefined(level.save_load_file) && level.save_load_file == 0)
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "death loadout and transform cleanup complete; stats retained player="
+            + player_name
+        );
+        return true;
+    }
+
+    if (GetDvarInt("scr_allowFileIo") != 1)
+    {
+        Print("Savedata: player died, but saved loadout could not be cleared from disk for "
+            + player_name + ".");
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "death loadout cleanup failed player=" + player_name
+            + " reason=file_io_disabled"
+        );
+        return false;
+    }
+
+    path = player_name + ".txt";
+    if (!fs_testfile(path))
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "death loadout cleanup no disk file; stats retained player="
+            + player_name
+        );
+        return true;
+    }
+
+    saved_player_name = savedataReadPlayerName(path);
+    if (!IsDefined(saved_player_name) || saved_player_name != player_name)
+    {
+        Print("Savedata: refusing to modify a save with an invalid owner for "
+            + player_name + ".");
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "death loadout cleanup failed player=" + player_name
+            + " reason=owner_mismatch"
+        );
+        return false;
+    }
+
+    disk_snapshot = scripts\sp\zom\load_data_files::load_data_files(
+        player_name, path
+    );
+    if (!IsDefined(disk_snapshot) || disk_snapshot.size < 5
+        || disk_snapshot[4] == "")
+    {
+        Print("Savedata: could not validate the save for dead player "
+            + player_name + "; file was left unchanged.");
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "death loadout cleanup failed player=" + player_name
+            + " reason=invalid_save_file"
+        );
+        return false;
+    }
+
+    disk_snapshot = savedataClearSnapshotAfterDeath(disk_snapshot);
+    if (!savedataWriteSnapshotAfterDeath(path, player_name, disk_snapshot))
+        return false;
+
+    if (IsDefined(map_name) && map_name != ""
+        && disk_snapshot[4] == map_name)
+    {
+        if (!savedataStoreMemorySnapshot(map_name, player_name, disk_snapshot))
+            return false;
+    }
+
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "death loadout and transform cleared on disk; stats retained player="
+        + player_name
+    );
+    return true;
+}
+
+savedataClearSnapshotAfterDeath(savedata)
+{
+    perks = [];
+    for (i = 0; i < 4; i++)
+        perks[i] = "none";
+
+    weapons = [];
+    for (i = 0; i < 21; i++)
+        weapons[i] = "none";
+    weapons[6] = "0";
+    weapons[7] = "0";
+    weapons[8] = "0";
+    weapons[9] = "0";
+    weapons[10] = "0";
+    weapons[11] = "0";
+    weapons[12] = "0";
+    weapons[13] = "0";
+    weapons[14] = "0";
+    weapons[16] = "0";
+    weapons[17] = "0";
+    weapons[18] = "0";
+    weapons[19] = "0";
+    weapons[20] = "0";
+
+    savedata[1] = perks;
+    savedata[2] = weapons;
+    savedata[3] = [];
+    if (savedata.size > 6)
+        savedata[6] = "none";
+    return savedata;
+}
+
+savedataHasValidPosition(position)
+{
+    return IsDefined(position) && position.size >= 2
+        && IsDefined(position[0]) && IsDefined(position[1]);
+}
+
+savedataWriteSnapshotAfterDeath(path, player_name, savedata)
+{
+    if (!IsDefined(savedata) || savedata.size < 5)
+        return false;
+
+    stats = savedata[0];
+    position_text = "none";
+    angles_text = "none";
+    if (savedataHasValidPosition(savedata[3]))
+    {
+        position = savedata[3];
+        origin = position[0];
+        angles = position[1];
+        position_text = "" + int(origin[0]) + "," + int(origin[1])
+            + "," + int(origin[2]);
+        angles_text = "" + int(angles[0]) + "," + int(angles[1])
+            + "," + int(angles[2]);
+    }
+    character_id = "unknown";
+    if (savedata.size > 5)
+        character_id = savedata[5];
+
+    stats_line = "LP|" + player_name + "|" + stats[0] + "|" + stats[1]
+        + "|" + stats[2] + "|" + stats[3] + "|" + stats[4] + "|" + stats[5]
+        + "|" + character_id + "|" + position_text + "|" + angles_text
+        + "|" + savedata[4];
+    perks_line = "LPe|" + player_name + "|none|none|none|none";
+    weapons_line = "LW|" + player_name
+        + "|none|none|none|none|none|none"
+        + "|0|0|0|0|0|none|0|0";
+    equipment_line = "LM|" + player_name + "|" + savedata[4] + "|none";
+
+    file = fs_fopen(path, "write");
+    if (file == 0)
+    {
+        Print("Savedata: could not open " + path
+            + " to clear the dead player's loadout.");
+        return false;
+    }
+
+    if (!fs_writeline(file, stats_line)
+        || !fs_writeline(file, perks_line)
+        || !fs_writeline(file, weapons_line)
+        || !fs_writeline(file, equipment_line))
+    {
+        fs_fclose(file);
+        Print("Savedata: failed to clear the loadout in " + path
+            + "; player statistics were not intentionally removed.");
+        return false;
+    }
+
+    fs_fclose(file);
+    return true;
+}
+
+savedataWatchPlayerDowned()
+{
+    self endon("disconnect");
+    level endon("end_game");
+    level endon("intermission");
+
+    for (;;)
+    {
+        self waittill("player_downed");
+        self.savedataIsDowned = true;
+        self scripts\sp\zom\listeners\listener_perks::remove_all_perks();
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "player downed; perks removed and autosave paused player="
+            + self.savedataPlayerName
+        );
+
+        self waittill_any("player_revived", "spawned_player");
+        self.savedataIsDowned = false;
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "player no longer downed; autosave resumed player="
+            + self.savedataPlayerName
+        );
+    }
+}
+
+savedataWatchPlayerDeath()
+{
+    self endon("disconnect");
+    level endon("end_game");
+    level endon("intermission");
+
+    for (;;)
+    {
+        self waittill_any("death", "bled_out");
+        self.savedataIsDead = true;
+        self.savedataIsDowned = false;
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "player final death signal received player=" + self.savedataPlayerName
+        );
+        savedataClearPlayerLoadoutOnDeath(self);
+
+        self waittill("spawned_player");
+        self.savedataIsDead = false;
+        self.savedataIsDowned = false;
+    }
+}
+
 savedataRestoreMoonEquipment(equipment, player_name)
 {
     map_name = GetDvar("mapname");
     if (IsDefined(map_name) && map_name == "zombie_moon"
-        && IsDefined(equipment) && equipment != "")
+        && IsDefined(equipment)
+        && (equipment == "equip_gasmask_zm"
+            || equipment == "equip_hacker_zm"))
     {
         self TakeWeapon("equip_gasmask_zm");
         self TakeWeapon("equip_hacker_zm");
 
-        if (equipment == "equip_gasmask_zm"
-            || equipment == "equip_hacker_zm")
-        {
-            self GiveWeapon(equipment);
-            self SetActionSlot(1, "weapon", equipment);
-            scripts\sp\zom\save_game::savedata_telemetry(
-                "Moon equipment restored player=" + player_name
-                + " equipment=" + equipment
-            );
-        }
-        else
-        {
-            scripts\sp\zom\save_game::savedata_telemetry(
-                "Moon equipment restore skipped player=" + player_name
-                + " reason=no_saved_equipment"
-            );
-        }
+        self GiveWeapon(equipment);
+        self SetActionSlot(1, "weapon", equipment);
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "Moon equipment restored player=" + player_name
+            + " equipment=" + equipment
+        );
     }
-    else if (!IsDefined(equipment) || equipment == "")
+    else
     {
         scripts\sp\zom\save_game::savedata_telemetry(
             "Moon equipment restore skipped player=" + player_name
-            + " reason=legacy_snapshot_without_equipment_record"
+            + " reason=no_valid_saved_equipment"
         );
     }
 }
@@ -506,6 +760,34 @@ savedataRestorePerksAndWeapons(perks, weapons, map_equipment)
         player_name = self.savedataPlayerName;
     else if (IsDefined(self.playername) && self.playername != "")
         player_name = self.playername;
+
+    has_saved_perks = false;
+    for (i = 0; i < perks.size; i++)
+    {
+        if (perks[i] != "none" && perks[i] != "")
+            has_saved_perks = true;
+    }
+
+    has_saved_weapons = false;
+    for (i = 0; i < 6; i++)
+    {
+        if (weapons[i] != "none" && weapons[i] != "")
+            has_saved_weapons = true;
+    }
+    if (weapons.size > 15 && weapons[15] != "none" && weapons[15] != "")
+        has_saved_weapons = true;
+
+    has_saved_moon_equipment = IsDefined(map_equipment)
+        && (map_equipment == "equip_gasmask_zm"
+            || map_equipment == "equip_hacker_zm");
+    if (!has_saved_perks && !has_saved_weapons && !has_saved_moon_equipment)
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "restore skipped player=" + player_name
+            + " reason=no_saved_perks_weapons_or_map_equipment"
+        );
+        return;
+    }
 
     perk_names = "";
     for (i = 0; i < perks.size; i++)
@@ -527,25 +809,47 @@ savedataRestorePerksAndWeapons(perks, weapons, map_equipment)
         + " additionalprimaryweapon_before=" + additional_perk_before
         + " saved_weapon3=" + weapon_3);
 
-    self scripts\sp\zom\listeners\listener_perks::add_perks(perks);
+    if (has_saved_perks)
+        self scripts\sp\zom\listeners\listener_perks::add_perks(perks);
+    else
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "perk restore skipped player=" + player_name
+            + " reason=no_saved_perks"
+        );
 
     additional_perk_after = "no";
     if (self HasPerk("specialty_additionalprimaryweapon"))
         additional_perk_after = "yes";
-    scripts\sp\zom\save_game::savedata_telemetry("perks restored: player=" + player_name
+    attempted_perk_restore = "no";
+    if (has_saved_perks)
+        attempted_perk_restore = "yes";
+    scripts\sp\zom\save_game::savedata_telemetry("perk restore phase complete: player=" + player_name
+        + " attempted=" + attempted_perk_restore
         + " additionalprimaryweapon_after=" + additional_perk_after
         + " waiting_seconds=2");
 
-    wait 2;
-    scripts\sp\zom\save_game::savedata_telemetry(
-        "primary weapon restore start: player=" + player_name
-    );
-    self scripts\sp\zom\listeners\listener_weapons::savedata_give_weapons(weapons);
-    scripts\sp\zom\save_game::savedata_telemetry(
-        "primary weapon restore complete: player=" + player_name
-        + " saved_weapon3=" + weapon_3
-    );
-    self scripts\sp\zom\listeners\listener_weapons::savedata_give_third_weapon(weapons);
+    if (has_saved_perks || has_saved_weapons)
+        wait 2;
+
+    if (has_saved_weapons)
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "primary weapon restore start: player=" + player_name
+        );
+        self scripts\sp\zom\listeners\listener_weapons::savedata_give_weapons(weapons);
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "primary weapon restore complete: player=" + player_name
+            + " saved_weapon3=" + weapon_3
+        );
+        self scripts\sp\zom\listeners\listener_weapons::savedata_give_third_weapon(weapons);
+    }
+    else
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "weapon restore skipped player=" + player_name
+            + " reason=no_saved_weapons"
+        );
+    }
     self savedataRestoreMoonEquipment(map_equipment, player_name);
     scripts\sp\zom\save_game::savedata_telemetry(
         "restore sequence complete: player=" + player_name
@@ -586,6 +890,16 @@ savedataWatchPeriodicSave()
             || !level.savedataStartupCleanupComplete)
             continue;
 
+        if ((IsDefined(self.savedataIsDowned) && self.savedataIsDowned)
+            || (IsDefined(self.savedataIsDead) && self.savedataIsDead))
+        {
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "autosave skipped player=" + self.savedataPlayerName
+                + " reason=downed_or_dead"
+            );
+            continue;
+        }
+
         if (!IsDefined(level.round_number) || level.round_number < level.savedataRoundThreshold)
             continue;
 
@@ -611,6 +925,18 @@ savedataSavePlayer(player, announce)
     if (!IsDefined(player))
     {
         Print("Savedata: disconnected player entity is not available; data was not saved.");
+        return false;
+    }
+
+    if ((IsDefined(player.savedataIsDowned) && player.savedataIsDowned)
+        || (IsDefined(player.savedataIsDead) && player.savedataIsDead))
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "save skipped player=" + player.savedataPlayerName
+            + " reason=downed_or_dead"
+        );
+        if (announce)
+            player iPrintLn("^1Save skipped while downed or dead.");
         return false;
     }
 

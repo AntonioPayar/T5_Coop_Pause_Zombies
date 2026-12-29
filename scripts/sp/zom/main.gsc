@@ -106,8 +106,8 @@ onPlayerSpawned()
 
 
     self.score = 500000;
-    self EnableInvulnerability(); 
+    // self EnableInvulnerability(); 
 
-    self iPrintLn("^3Mod T5_Rejoin_Sync ^2"+"1.0.0"+"^3 loaded");
+    self iPrintLn("^3Mod T5_Rejoin_Sync ^2"+"1.0.02"+"^3 loaded");
 
 }

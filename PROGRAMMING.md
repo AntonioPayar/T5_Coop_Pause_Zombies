@@ -48,7 +48,7 @@ All runtime GSC code is under `scripts\sp\zom\`.
 2. Calls `savedataInitializePlayer()`.
 3. Starts `main::onPlayerSpawned()`.
 
-Player initialization resolves the persistent name from `player.playername`, falling back to the entity GUID only if the name is missing. In file mode, it registers `<name>.txt` in `level.savedataFilePaths` once and performs fresh-session file cleanup when required. It then initializes per-player status flags and starts the player's spawn, manual-save, and periodic-save listeners.
+Player initialization resolves the persistent name from `player.playername`, falling back to the entity GUID only if the name is missing. In file mode, it registers `<name>.txt` in `level.savedataFilePaths` once and performs fresh-session file cleanup when required. It then initializes per-player status flags and starts the player's spawn, manual-save, periodic-save, downed-state, and final-death listeners.
 
 If file mode starts below the threshold, the exact `<playername>.txt` path is checked and removed synchronously during player initialization. This deliberately avoids relying on `fs_listfiles("*.txt")` for the startup case; that API returned zero files in the tested environment even when a player's save existed. Memory-only mode does not inspect or delete disk files.
 
@@ -65,7 +65,7 @@ The loader:
 3. Otherwise, gets the current map from `GetDvar("mapname")` and checks `level.savedataCache[map_name][player_name]`.
 4. If a valid cache entry exists, it uses that snapshot. On a cache miss, file mode requires file I/O, reads the `LP` header, checks the saved player name, and parses the file. Memory-only mode never consults the filesystem; if the cache misses, it completes loading without restoring saved data.
 5. Rejects incomplete data or snapshots whose stored map differs from the current map.
-6. Stores a validated disk snapshot in the in-memory cache, then applies position and angles and restores statistics, perks, weapons, and ammunition.
+6. Stores a validated disk snapshot in the in-memory cache, applies position and angles only when both were saved, and restores statistics. It restores perks and weapons only when the snapshot contains at least one of them; otherwise the game's normal spawn/default handling is left untouched.
 7. Restores Moon equipment after the primary and third-weapon restore sequence when the snapshot has an `LM` record.
 8. Removes the disk file after successful application when the snapshot came from disk. A cache hit is not removed and marks loading complete.
 
@@ -83,13 +83,20 @@ Manual saves are **not gated by the round threshold**. This differs from automat
 
 ### Automatic save
 
-`savedataWatchPeriodicSave()` waits 10 seconds per player, then checks:
+`savedataWatchPeriodicSave()` waits `level.secondsAutosaveThreshold` (currently 5 seconds) per player, then checks:
 
 - The player's load has completed.
 - The session startup-cleanup flag is true.
+- The player is neither downed nor in the final-death state.
 - `level.round_number` is defined and at least `level.savedataRoundThreshold`.
 
-Only then does it call `savedataSavePlayer(player, false)`. Immediately before the first eligible automatic save attempt, the first ready player sets `level.savedataAutosaveActivated` and broadcasts `Autosave activated` to connected players. The message appears once per session; in file mode it requires `scr_allowFileIo`, while memory-only mode does not. The interval is per player and begins when that player's listener starts; it is not a single synchronized level-wide timer, so the first autosave can be delayed by up to one interval after the threshold is reached.
+Only then does it call `savedataSavePlayer(player, false)`. `savedataSavePlayer()` repeats the downed/dead guard so manual saves and saves racing with a state change are rejected too. While downed, no new snapshot is captured, leaving the last valid snapshot untouched until revival. `savedataWatchPlayerDowned()` uses the `player_downed` and `player_revived` notifications; it also clears the downed flag on the next `spawned_player`.
+
+`savedataWatchPlayerDeath()` listens for `death` and `bled_out`, marks the player dead, and clears the loadout and transform: perks become `none`, weapon slots/ammo are reset, Moon equipment is set to `none`, and position/angles become absent. Statistics remain available. On load, absent position/angles cause the mod to skip `SetOrigin` and `SetPlayerAngles`; absent perks or weapons cause it to skip those restore helpers so the game's default spawn/loadout behavior is preserved. The map name remains as validation metadata so a snapshot cannot be restored on another map; it is not applied to the player. In file mode, the existing save is validated by player owner and parsed before it is rewritten with the original statistics, map validation metadata, and empty loadout/transform. Invalid or mismatched files are left untouched and an error is reported. Disabled file I/O or a failed rewrite is logged/reported rather than treated as success. The death flag is cleared when `spawned_player` occurs after death; saving can resume after respawn. A `player_revived` notification does not clear saved data.
+
+`savedataWatchPlayerDowned()` immediately removes the player's known T5 zombie perks with `UnsetPerk()` when `player_downed` arrives, then continues to block saves until revival or spawn. The previous saved snapshot is not replaced merely because the player was downed; final death cleanup is triggered by either `death` or `bled_out`.
+
+Immediately before the first eligible automatic save attempt, the first ready player sets `level.savedataAutosaveActivated` and broadcasts `Autosave activated` to connected players. The message appears once per session; in file mode it requires `scr_allowFileIo`, while memory-only mode does not. The interval is per player and begins when that player's listener starts; it is not a single synchronized level-wide timer, so the first autosave can be delayed by up to one interval after the threshold is reached.
 
 ### File handling and failure behavior
 
@@ -122,7 +129,7 @@ New files write four pipe-delimited rows. `LP`, `LPe`, and `LW` remain required;
 LP|player_name|score_total|score|kills|downs|headshots|revives|character_id|x,y,z|pitch,yaw,roll|map_name
 ```
 
-The parser reads the first 11 fields as before and the active save loader requires the twelfth `map_name` field to match `GetDvar("mapname")` before applying any saved state. Position and angles are written as integer comma-separated triples and parsed back to vectors. The character/entity ID is retained in the row; the active loader currently applies the saved position and angles, not that ID.
+The parser reads the first 11 fields as before and the active save loader requires the twelfth `map_name` field to match `GetDvar("mapname")` before applying any saved state. Position and angles are written as integer comma-separated triples and parsed back to vectors. A death-cleared snapshot writes `none|none` in these two fields; the parser returns an empty position array and the loader does not apply a transform. The map name remains required for map validation. The character/entity ID is retained in the row; the active loader currently applies the saved position and angles, not that ID.
 
 ### `LPe` — perks
 
@@ -159,8 +166,8 @@ To trace restoration in `games_mp.log`, search for `Savedata telemetry: capture 
 The current design uses a small number of event-driven listeners rather than polling every frame:
 
 - **Level scope:** one connection listener and one game-over cleanup listener.
-- **Per player:** spawn/load watcher, command watcher, periodic-save watcher, and the spawn-control handler. A successful load can also start a short-lived restoration thread for perks and the third weapon.
-- The recurring per-player loops wait on events or sleep for 10 seconds between save checks; they do not scan zombies or player state every frame.
+- **Per player:** spawn/load watcher, command watcher, periodic-save watcher, downed-state watcher, final-death watcher, and the spawn-control handler. A successful load can also start a short-lived restoration thread for perks and the third weapon.
+- The recurring per-player loops wait on events or sleep for 5 seconds between save checks; they do not scan zombies or player state every frame.
 - Player listeners use `endon("disconnect")`; player and level listeners also end on the relevant game-end/intermission signals. The game-over cleanup listener performs its action once and returns.
 
 When adding work, prefer doing it within an existing lifecycle listener instead of starting another permanent thread. Any new loop should have an explicit termination signal, a sensible wait interval, and no per-frame file access.
@@ -193,4 +200,6 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 12. On Moon, save once with the P.E.S. and once with the Hacker; verify the `LM` value, that only the saved item is restored, and that older saves without `LM` retain the map-provided equipment.
 13. On maps with each supported special grenade, verify its ID and clip are written in `LW`, then verify the matching map `player_give_*` function restores it and its saved clip.
 14. On a map with Semtex, verify sticky wins capture when normal frags are also in the inventory and that delayed map initialization does not leave both grenade types equipped.
+15. Wait for an autosave, then go down and verify subsequent automatic and manual saves are rejected without replacing the prior snapshot. Revive and verify saving resumes.
+16. Die fully and verify perks/weapons and position/angles are cleared from the current-map cache and, in file mode, from the owned save file. Confirm statistics still load, the game chooses the respawn position, and default perks/weapons are not disturbed by empty restore calls.
 
