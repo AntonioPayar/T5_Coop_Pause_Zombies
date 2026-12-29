@@ -5,7 +5,7 @@
 
 /*
 ======================================================================
-    T5_Rejoin_Sync v1.0.0  --  System for saving/loading data when joining a co-op game in Black Ops Zombies
+    T5_Rejoin_Sync v1.0.7  --  System for saving/loading data when joining a co-op game in Black Ops Zombies
     Plutonium T5
 
     by AntonioPayar
@@ -57,7 +57,7 @@ waitForZombiesMatch()
     SetDvar("player_strafespeedscale", "1");
 
     level.save_load_file = 0; // 1: use file saves; 0: use memory only
-    level.save_load_telemetry = 1; // 1: write savedata diagnostics to games_mp.log; 0: disable
+    level.save_load_telemetry = 0; // 1: write savedata diagnostics to games_mp.log; 0: disable
     level.savedataRoundThreshold = 0; // minimum round to save/load data.
     level.secondsAutosaveThreshold = 5; // minimum seconds to save/load data.
 
@@ -105,10 +105,6 @@ onPlayerSpawned()
     self EnableWeapons();
     self FreezeControls(false);
 
-
-    self.score = 500000;
-    // self EnableInvulnerability(); 
-
-    self iPrintLn("^3Mod T5_Rejoin_Sync ^2"+"1.0.06"+"^3 loaded");
+    self iPrintLn("^3T5_Rejoin_Sync ^2"+"1.0.07"+"^3 loaded");
 
 }

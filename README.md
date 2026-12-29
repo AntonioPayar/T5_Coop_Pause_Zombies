@@ -6,7 +6,7 @@
 
 **Cooperative State Persistence & Rejoin Synchronization for Plutonium T5 (Call of Duty: Black Ops) Zombies**
 
-![Version](https://img.shields.io/badge/version-1.0.1-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.7-blue?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Plutonium%20T5-orange?style=flat-square)
 ![Status](https://img.shields.io/badge/status-DEMO-yellow?style=flat-square)
 ![Language](https://img.shields.io/badge/language-GSC-lightgrey?style=flat-square)
@@ -16,9 +16,9 @@
 ---
 
 > [!WARNING]
-> **Official SHA-256 Checksum — `T5_Rejoin_Sync.gsc` (`v1.0.1`)**
+> **Official SHA-256 Checksum — `T5_Rejoin_Sync.gsc` (`v1.0.7`)**
 > ```text
-> aff79155a1974e5b37a931ac712c0918a10a70a8a6b098e4d9315ff1e646f476  T5_Rejoin_Sync.gsc
+> bf8cc3ab1baec5b3ccc0ca4fb29a02b496761a2429a1f1b59bf2e9bdcf0ac09c
 > ```
 > Verify this exact hash before use to ensure script integrity and competitive compliance.
 
@@ -28,7 +28,7 @@ In *Call of Duty: Black Ops* (T5) Zombies, private matches allow players to leav
 **T5_Rejoin_Sync** addresses this structural limitation by implementing **per-player state snapshots** and spawn synchronization for cooperative play. It is built to:
 - Serve as a quality-of-life facilitator for cooperative **Zombie Records** attempts.
 - Recover player progress after client-side disconnects or network drops (non-host).
-- Eliminate the need to restart an entire high-round session when a teammate drops out.
+- - Eliminate the need to restart a high-round session or re-acquire all weapons and perks every time a teammate leaves and rejoins.
 
 > [!CAUTION]
 > **DEMO Phase & Leaderboard Compliance**

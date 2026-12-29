@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Combine the repository's GSC sources into T5_Rejoin_Sync.gsc."""
 
+##    self.score = 500000;
+##    self EnableInvulnerability(); 
+
 from pathlib import Path
 import hashlib
 import re
