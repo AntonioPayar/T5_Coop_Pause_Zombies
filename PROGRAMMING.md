@@ -9,13 +9,13 @@ All runtime GSC code is under `scripts\sp\zom\`.
 | File | Responsibility |
 | --- | --- |
 | `main.gsc` | Entry point, save-mode configuration, round threshold, connection listener, and spawn gating. |
-| `listeners\save_listener.gsc` | Per-player save/load lifecycle, periodic and manual saves, startup cleanup, game-over cleanup. |
+| `listeners\save_listener.gsc` | Per-player save/load lifecycle, periodic and manual saves, downed/death snapshot cleanup, startup cleanup, and game-over cleanup. |
 | `save_game.gsc` | Captures player state for memory snapshots and serializes statistics, perks, weapons, and map equipment into the open save file. |
 | `load_data_files.gsc` | Reads the active per-player save file and parses its `LP`, `LPe`, `LW`, and optional `LM` rows. |
 | `file_reader.gsc` | Shared parsers and older file/cache helper routines. The active per-player loader calls its line parsers. |
 | `listeners\listener_statistics.gsc` | Applies loaded score and statistics to the player. |
-| `listeners\listener_weapons.gsc` | Rebuilds the player's inventory and ammunition, including special map grenades and the optional third weapon. |
-| `listeners\listener_perks.gsc` | Restores perks and handles solo Quick Revive behavior. |
+| `listeners\listener_weapons.gsc` | Rebuilds the player's inventory and ammunition, including special map grenades, mines, and the optional third weapon. |
+| `listeners\listener_perks.gsc` | Restores perks, removes perks on down, and handles solo Quick Revive behavior. |
 
 `missingasset.csv` is not part of the save/load lifecycle. `.gitignore` excludes runtime `scriptdata` contents and `games_mp.log`; do not commit player save files or runtime logs.
 
@@ -52,7 +52,7 @@ Player initialization resolves the persistent name from `player.playername`, fal
 
 If file mode starts below the threshold, the exact `<playername>.txt` path is checked and removed synchronously during player initialization. This deliberately avoids relying on `fs_listfiles("*.txt")` for the startup case; that API returned zero files in the tested environment even when a player's save existed. Memory-only mode does not inspect or delete disk files.
 
-The spawn listener waits for `spawned_player`, then for `savedataLoadComplete`. `main::onPlayerSpawned()` also waits for load completion, waits two seconds, then unfreezes controls and displays the mod's loaded message.
+The spawn listener waits for `spawned_player`, then for `savedataLoadComplete`. `main::onPlayerSpawned()` also waits for load completion, waits two seconds, calls `EnableWeapons()` as a safety net, unfreezes controls, and displays the mod's loaded message.
 
 ### Load behavior
 
@@ -66,12 +66,13 @@ The loader:
 4. If a valid cache entry exists, it uses that snapshot. On a cache miss, file mode requires file I/O, reads the `LP` header, checks the saved player name, and parses the file. Memory-only mode never consults the filesystem; if the cache misses, it completes loading without restoring saved data.
 5. Rejects incomplete data or snapshots whose stored map differs from the current map.
 6. Stores a validated disk snapshot in the in-memory cache, applies position and angles only when both were saved, and restores statistics. It restores perks and weapons only when the snapshot contains at least one of them; otherwise the game's normal spawn/default handling is left untouched.
-7. Restores Moon equipment after the primary and third-weapon restore sequence when the snapshot has an `LM` record.
-8. Removes the disk file after successful application when the snapshot came from disk. A cache hit is not removed and marks loading complete.
+7. During `savedataRestorePerksAndWeapons()`, calls `DisableWeapons()` before perk restoration so the player's hands/viewmodel remain hidden while perks are applied and during the 2-second wait, then calls `EnableWeapons()` immediately before restoring weapons.
+8. Restores Moon equipment after the primary and third-weapon restore sequence when the snapshot has an `LM` record.
+9. Removes the disk file after successful application when the snapshot came from disk. A cache hit is not removed and marks loading complete.
 
 In file mode, the disk file is consumed after a successful disk load, but the validated in-memory snapshot remains available for reconnects during the current level session unless the session is marked as a new game below the threshold. A player- or map-mismatched save is left untouched and is not applied. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player. Older saves without a map field are rejected rather than loaded. The cache is initialized with the save system and is not durable across a server/process restart or a script-level reset. When a new session starts below the threshold, file mode skips all loading for that session; memory-only mode can restore cache entries created later in that same session.
 
-The function name `load_data_files` is historical. The implementation is a generic parser, but Kino is the only map tested. Do not infer cross-map compatibility from the function name or its current behavior.
+The function name `load_data_files` is historical. The implementation is a generic parser, but Kino and Verrückt are the primary maps tested so far. Do not infer full cross-map compatibility from the function name or its current behavior.
 
 ## Saving behavior
 
@@ -90,11 +91,17 @@ Manual saves are **not gated by the round threshold**. This differs from automat
 - The player is neither downed nor in the final-death state.
 - `level.round_number` is defined and at least `level.savedataRoundThreshold`.
 
-Only then does it call `savedataSavePlayer(player, false)`. `savedataSavePlayer()` repeats the downed/dead guard so manual saves and saves racing with a state change are rejected too. While downed, no new snapshot is captured, leaving the last valid snapshot untouched until revival. `savedataWatchPlayerDowned()` uses the `player_downed` and `player_revived` notifications; it also clears the downed flag on the next `spawned_player`.
+Only then does it call `savedataSavePlayer(player, false)`. `savedataSavePlayer()` repeats the downed/dead guard so manual saves and saves racing with a state change are rejected too. While downed, no new periodic/manual snapshot is captured until revival or respawn. `savedataWatchPlayerDowned()` uses the `player_downed` and `player_revived` notifications; it also clears the downed flag on the next `spawned_player`.
 
-`savedataWatchPlayerDeath()` listens for `death` and `bled_out`, marks the player dead, and clears the loadout and transform: perks become `none`, weapon slots/ammo are reset, Moon equipment is set to `none`, and position/angles become absent. Statistics remain available. On load, absent position/angles cause the mod to skip `SetOrigin` and `SetPlayerAngles`; absent perks or weapons cause it to skip those restore helpers so the game's default spawn/loadout behavior is preserved. The map name remains as validation metadata so a snapshot cannot be restored on another map; it is not applied to the player. In file mode, the existing save is validated by player owner and parsed before it is rewritten with the original statistics, map validation metadata, and empty loadout/transform. Invalid or mismatched files are left untouched and an error is reported. Disabled file I/O or a failed rewrite is logged/reported rather than treated as success. The death flag is cleared when `spawned_player` occurs after death; saving can resume after respawn. A `player_revived` notification does not clear saved data.
+### Downed and final-death snapshot cleanup
 
-`savedataWatchPlayerDowned()` immediately removes the player's known T5 zombie perks with `UnsetPerk()` when `player_downed` arrives, then continues to block saves until revival or spawn. The previous saved snapshot is not replaced merely because the player was downed; final death cleanup is triggered by either `death` or `bled_out`.
+Both downed and final-death cleanup share a unified pipeline in `listeners\save_listener.gsc`: `savedataUpdatePlayerSnapshot(player, mode)` (`"downed"` or `"death"`), backed by `savedataApplySnapshotCleanup(savedata, mode, player)`, `savedataSyncSnapshotStats(savedata, mode, player)`, and `savedataWriteSnapshotToDisk(path, player_name, savedata)`.
+
+- **Statistics synchronization (`savedataSyncSnapshotStats`):** Before applying cleanup, live player statistics are captured so kills, score, and downs from the last seconds before going down or dying are preserved. In `"downed"` mode, the `downs` counter is guaranteed to increment by at least `+1` (handling same-frame engine timing); in `"death"` mode, the higher value between saved and live `downs` is retained to avoid double-counting.
+- **Downed (`savedataWatchPlayerDowned` -> `savedataClearPlayerPerksOnDowned`):** Immediately removes active perks with `UnsetPerk()`, pauses autosaves, and updates the saved snapshot (in memory and on disk in file mode) to clear all perks (`none`) and the Mule Kick third weapon (`weapons[15..17]`). The first two primary weapons, equipment, position/angles, and synchronized statistics remain intact so a player who disconnects while downed rejoins without perks or a third weapon.
+- **Final death (`savedataWatchPlayerDeath` -> `savedataClearPlayerLoadoutOnDeath`):** Listens for `death` and `bled_out`, marks the player dead, and clears perks (`none`), all weapon slots/ammo, Moon equipment (`none`), and position/angles (absent). Synchronized statistics and map validation metadata remain available. On load, absent position/angles cause the mod to skip `SetOrigin` and `SetPlayerAngles`; absent perks or weapons cause it to skip those restore helpers so the game's default spawn/loadout behavior is preserved.
+
+In file mode, both cleanup modes validate the existing save by player owner and parse it before rewriting with `savedataWriteSnapshotToDisk()`. Invalid or mismatched files are left untouched and an error is reported. Disabled file I/O or a failed rewrite is logged/reported rather than treated as success. The death flag is cleared when `spawned_player` occurs after death; saving can resume after respawn. A `player_revived` notification does not clear saved data.
 
 Immediately before the first eligible automatic save attempt, the first ready player sets `level.savedataAutosaveActivated` and broadcasts `Autosave activated` to connected players. The message appears once per session; in file mode it requires `scr_allowFileIo`, while memory-only mode does not. The interval is per player and begins when that player's listener starts; it is not a single synchronized level-wide timer, so the first autosave can be delayed by up to one interval after the threshold is reached.
 
@@ -104,7 +111,7 @@ In file mode, `savedataSavePlayer()` requires file I/O to be enabled and a valid
 
 In memory-only mode, `savedataSavePlayer()` captures stats, position, perks, weapons, ammo, and map directly from the player, then stores the structured snapshot without opening a file. The same manual command and periodic save interval are used in both modes.
 
-The cache stores the parsed snapshot rather than a serialized text blob. Its entry includes the player name, map name, and parsed data. The map and player are both checked on cache lookup. Manual and periodic saves refresh the cache; a disk-loaded snapshot is cached before the file is consumed. Each successful cache write logs the player name and equivalent `LP`, `LPe`, `LW`, and `LM` rows to `games_mp.log`. The cache is deliberately cleared at session initialization and game-over cleanup. It adds no threads and is not a substitute for the disk save: data not yet captured by a successful save can be up to one autosave interval out of date.
+The cache stores the parsed snapshot rather than a serialized text blob. Its entry includes the player name, map name, and parsed data. The map and player are both checked on cache lookup. Manual and periodic saves refresh the cache; a disk-loaded snapshot is cached before the file is consumed. Each successful cache write logs the player name and equivalent `LP`, `LPe`, `LW`, and `LM` rows to `games_mp.log` via `savedataMemorySnapshotText()`, which safely serializes absent death-cleared transforms as `none|none`. The cache is deliberately cleared at session initialization and game-over cleanup. It adds no threads and is not a substitute for the disk save: data not yet captured by a successful save can be up to one autosave interval out of date.
 
 The storage API uses paths relative to Plutonium's script-data area. A save is named after the player's resolved name, so changing a player name can make the old file inaccessible under the new name. The GUID fallback is only used when the player name is unavailable.
 
@@ -145,11 +152,15 @@ The parser requires at least 6 tokens. The writer checks a fixed list and stores
 LW|player_name|primary_1|primary_2|lethal|special_grenade|mine|melee|clip_1|stock_1|clip_2|stock_2|special_grenade_clip|primary_3|clip_3|stock_3
 ```
 
-The writer stores up to three primary firearms and their normal clip/reserve counts. It does not save or restore ammunition for alternate/attachment weapons. The known M16 launcher pair is handled directionally: `m16_gl_upgraded_zm` is the primary firearm, while `gl_m16_upgraded_zm` does not consume a primary slot. The special-grenade slot accepts `zombie_cymbal_monkey`, `zombie_black_hole_bomb`, `zombie_nesting_dolls`, and `zombie_quantum_bomb`; it stores the selected ID and its clip count in the existing `special_grenade` and `special_grenade_clip` positions. Restoration dynamically resolves the map setup functions `player_give_cymbal_monkey`, `player_give_black_hole_bomb`, `player_give_nesting_dolls`, or `player_give_quantum_bomb` from their corresponding `_zombiemode_weap_*` scripts, calls the function only if it resolves, then reapplies the saved clip. Do not replace these setup functions with plain `GiveWeapon`: they may initialize map-specific equipment behavior.
+The writer stores up to three primary firearms and their normal clip/reserve counts. It does not save or restore ammunition for alternate/attachment weapons. The known M16 launcher pair is handled directionally: `m16_gl_upgraded_zm` is the primary firearm, while `gl_m16_upgraded_zm` does not consume a primary slot. The special-grenade slot accepts `zombie_cymbal_monkey`, `zombie_black_hole_bomb`, `zombie_nesting_dolls`, and `zombie_quantum_bomb`; it stores the selected ID and its clip count in the existing `special_grenade` and `special_grenade_clip` positions. Restoration dynamically resolves the map setup functions `player_give_cymbal_monkey`, `player_give_black_hole_bomb`, `player_give_nesting_dolls`, or `player_give_quantum_bomb` from their corresponding `_zombiemode_weap_*` scripts, calls the function only if it resolves, then reapplies the saved clip. Do not replace these setup functions with plain `GiveWeapon`: they initialize map-specific equipment behavior.
 
-`spikemore_zm` and `claymore_zm` are stored as mine equipment, and `sticky_grenade_zm` as a lethal grenade, so they do not consume primary slots. Spikemore is restored with `GiveWeapon`, action slot 4, and maximum ammo; standard claymores use `claymore_setup()`. When both `frag_grenade_zm` and `sticky_grenade_zm` are present at capture time, sticky takes priority. Restoring sticky gives its maximum ammo, removes the normal frag, and starts a bounded 20-second check (every 0.25 seconds) to remove a frag re-added by map initialization while sticky remains held. Transient melee states (`zombie_bowie_flourish` and `zombie_knuckle_crack`) are also excluded.
+`frag_grenade_zm`, `sticky_grenade_zm`, and `stielhandgranate` (WaW classic maps) are stored as lethal grenades so they do not consume primary weapon slots. `claymore_zm`, `spikemore_zm`, and `mine_bouncing_betty` are stored as mine equipment:
+- Standard claymores use `claymore_setup()`.
+- Spikemore is restored with `GiveWeapon`, action slot 4, and maximum ammo.
+- Bouncing Betties (`mine_bouncing_betty`) dynamically resolve `bouncing_betty_setup` (or `give_betty`) from `maps/_zombiemode_betty` via `getFunction()` so proximity detonation and round-start refills work properly, falling back to `GiveWeapon`, action slot 4, and `GiveMaxAmmo` if unavailable.
+- When both `frag_grenade_zm` and `sticky_grenade_zm` are present at capture time, sticky takes priority. Restoring sticky gives its maximum ammo, removes the normal frag, and starts a bounded 20-second check (every 0.25 seconds) to remove a frag re-added by map initialization while sticky remains held. Transient melee states (`zombie_bowie_flourish` and `zombie_knuckle_crack`) are also excluded.
 
-The current row has 16 tokens. The parser continues to accept the prior 19-token and 22-token experimental layouts; only normal firearm ammunition is restored from them. A saved third weapon is restored from inventory data even if `specialty_additionalprimaryweapon` was not restored. Loading is sequential: perks are restored first, followed by a two-second delay, then the first two firearms, lethal/special grenade and mine equipment, the saved third firearm, and finally optional Moon equipment. `savedataLoadComplete` remains false until this sequence finishes. Some equipment values are reconstructed with fixed game logic rather than saved as independent state: frag grenades are restored with two, while sticky grenades and Spikemore are restored with their maximum ammo.
+The current row has 16 tokens. The parser continues to accept the prior 19-token and 22-token experimental layouts; only normal firearm ammunition is restored from them. **Mule Kick guard:** `savedata_give_third_weapon()` verifies `self HasPerk("specialty_additionalprimaryweapon")` before granting a saved third primary weapon; if the perk is missing, the third weapon is skipped to prevent Black Ops 1's native anti-cheat (Samantha's laugh) from stripping the player's weapons and points. Loading is sequential: weapons/viewmodel are hidden via `DisableWeapons()`, perks are restored first, followed by a two-second delay, `EnableWeapons()` is called, then the first two firearms, lethal/special grenade and mine equipment, the saved third firearm (if Mule Kick is active), and finally optional Moon equipment. `savedataLoadComplete` remains false until this sequence finishes. Some equipment values are reconstructed with fixed game logic rather than saved as independent state: frag grenades and `stielhandgranate` are restored with two, while sticky grenades, Spikemore, and Bouncing Betties are restored with their maximum ammo.
 
 ### `LM` — map-specific optional equipment
 
@@ -157,7 +168,7 @@ The current row has 16 tokens. The parser continues to accept the prior 19-token
 LM|player_name|map_name|equipment
 ```
 
-`LM` stores the optional Moon equipment value `equip_gasmask_zm`, `equip_hacker_zm`, or `none`. The writer emits the row on every map, with `none` outside Moon; an item is captured only on `zombie_moon`. If both items are in the inventory, Hacker takes priority. P.E.S. and Hacker are excluded from `LW` primary weapon classification. The loader accepts saves without an `LM` row for backward compatibility; in that case, Moon equipment restoration is skipped and the map-provided item is left alone. When an `LM` row is present on Moon, restore removes both possible items and gives only the saved one with `GiveWeapon` and action slot 1. `none` removes both without giving either. The `LM` parser validates the equipment ID and map name.
+`LM` stores the optional Moon equipment value `equip_gasmask_zm`, `equip_hacker_zm`, or `none`. The writer emits the row on every map, with `none` outside Moon; an item is captured only on `zombie_moon`. If both items are in the inventory, Hacker takes priority. P.E.S. and Hacker are excluded from `LW` primary weapon classification. The loader accepts saves without an `LM` row for backward compatibility; in that case, Moon equipment restoration is skipped and the map-provided item is left alone. When an `LM` row is present on Moon, `savedataRestoreMoonEquipment()` dynamically resolves `equipment_take` and `equipment_give` from `maps/_zombiemode_equipment` via `getFunction()` so the map's native equipment handlers (oxygen/suit logic and Hacker triggers) are initialized properly, falling back to `TakeWeapon`/`GiveWeapon` and action slot 1 if the native API is unavailable. `none` skips restoration. The `LM` parser validates the equipment ID and map name.
 
 To trace restoration in `games_mp.log`, search for `Savedata telemetry: capture classified`, `Savedata telemetry: capture Moon equipment`, `Savedata telemetry: restore begin`, `Savedata telemetry: weapon status`, `Savedata telemetry: Moon equipment`, and `Savedata telemetry: third weapon result`. Inventory stage lines show whether weapons and equipment are present after restore; special grenade status includes the observed clip count.
 
@@ -176,18 +187,19 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 
 1. **Keep the round threshold consistent.** The current value is 0 in `main.gsc`; the session load decision and autosave eligibility both use it.
 2. **Preserve file-handle closure.** Every successful `fs_fopen()` must have a matching `fs_fclose()` on success and all early-return/error paths.
-3. **Keep load completion truthful.** The spawn handler waits for `savedataLoadComplete`; every loader exit path must set it, or the player may remain frozen.
+3. **Keep load completion truthful.** The spawn handler waits for `savedataLoadComplete`; every loader exit path must set it, or the player may remain frozen. Always pair `DisableWeapons()` with `EnableWeapons()`.
 4. **Do not accidentally load a new-game save.** Fresh-session logic must keep `savedataSkipLoadThisSession` and the synchronous per-player cleanup aligned.
 5. **Account for name-based identity.** Save paths are derived from the player name (GUID only as a fallback). A rename means a different filename.
 6. **Keep deletion validation.** Game-over enumeration should continue validating the `LP` header and filename before deleting a candidate.
-7. **Do not treat this as a world checkpoint.** Round number, zombie state, map state, and other world entities are not serialized.
-8. **Test map-specific restoration.** Weapon availability, perks, coordinates, and game events can differ from Kino.
-9. **Update documentation with code changes.** In particular, keep the current threshold, save schema, command, file paths, and cleanup behavior accurate.
+7. **Never grant a third primary weapon without Mule Kick.** `savedata_give_third_weapon()` must keep its `specialty_additionalprimaryweapon` check to avoid triggering the game's anti-cheat.
+8. **Do not treat this as a world checkpoint.** Round number, zombie state, map state, and other world entities are not serialized.
+9. **Test map-specific restoration.** Weapon availability, perks, coordinates, and game events can differ across maps.
+10. **Update documentation with code changes.** In particular, keep the current threshold, save schema, command, file paths, and cleanup behavior accurate.
 
 ## Suggested in-game verification
 
 1. Start below the configured threshold with a matching `<playername>.txt` present. Verify that loading is skipped and `LogPrint` reports the exact-file cleanup attempt.
-2. Confirm that the player is not released from the spawn freeze until loading is complete and the two-second post-load delay has passed.
+2. Confirm that the player is not released from the spawn freeze until loading is complete and the two-second post-load delay has passed, and that hands/weapons stay hidden during perk restoration and reappear when weapons are restored.
 3. At or above the threshold, load a valid file and verify score/statistics, position, perks, weapons, and ammunition. Confirm the file is removed after a successful load.
 4. After load completion, invoke `save_game`; in file mode, verify the file contains valid `LP`, `LPe`, `LW`, and `LM` rows and that each handle is closed.
 5. Wait across at least one 5-second interval below and above the threshold to verify automatic-save gating.
@@ -197,9 +209,9 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 9. Save again and confirm both manual and periodic saves refresh the memory snapshot, including the optional `LM` value.
 10. Restart the server or map and verify memory-only mode has no old snapshot, while file mode can fall back to a valid disk save.
 11. Repeat on each target map before describing it as tested.
-12. On Moon, save once with the P.E.S. and once with the Hacker; verify the `LM` value, that only the saved item is restored, and that older saves without `LM` retain the map-provided equipment.
-13. On maps with each supported special grenade, verify its ID and clip are written in `LW`, then verify the matching map `player_give_*` function restores it and its saved clip.
-14. On a map with Semtex, verify sticky wins capture when normal frags are also in the inventory and that delayed map initialization does not leave both grenade types equipped.
-15. Wait for an autosave, then go down and verify subsequent automatic and manual saves are rejected without replacing the prior snapshot. Revive and verify saving resumes.
-16. Die fully and verify perks/weapons and position/angles are cleared from the current-map cache and, in file mode, from the owned save file. Confirm statistics still load, the game chooses the respawn position, and default perks/weapons are not disturbed by empty restore calls.
-
+12. On Moon, save once with the P.E.S. and once with the Hacker; verify the `LM` value, that only the saved item is restored via `equipment_give`, and that it functions normally in-game (oxygen/hacking).
+13. On WaW maps (e.g., Verrückt), verify `stielhandgranate` is classified as `lethal` (not `primary`), Mule Kick holds 3 primary weapons without overflow, and restored `mine_bouncing_betty` mines detonate when triggered by zombies.
+14. On maps with each supported special grenade, verify its ID and clip are written in `LW`, then verify the matching map `player_give_*` function restores it and its saved clip.
+15. On a map with Semtex, verify sticky wins capture when normal frags are also in the inventory and that delayed map initialization does not leave both grenade types equipped.
+16. Wait for an autosave with perks and Mule Kick (3 weapons), then go down and disconnect. Verify that on rejoin, perks and the 3rd weapon are cleared, the first 2 weapons and equipment restore without triggering anti-cheat, and the `downs` counter incremented by 1.
+17. Die fully and verify perks/weapons and position/angles are cleared from the current-map cache and, in file mode, from the owned save file. Confirm statistics (including `downs`, without double-counting) still load, the game chooses the respawn position, and default perks/weapons are not disturbed by empty restore calls.

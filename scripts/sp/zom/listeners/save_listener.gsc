@@ -423,28 +423,51 @@ savedataStoreMemorySnapshot(map_name, player_name, savedata)
     return true;
 }
 
+// ==============================================================================
+// SNAPSHOT SERIALIZATION (TELEMETRY / LOGGING)
+// ==============================================================================
 savedataMemorySnapshotText(player_name, savedata)
 {
-    stats = savedata[0];
-    perks = savedata[1];
-    weapons = savedata[2];
+    stats    = savedata[0];
+    perks    = savedata[1];
+    weapons  = savedata[2];
     position = savedata[3];
-    origin = position[0];
-    angles = position[1];
+
+    // --------------------------------------------------------------------------
+    // 1. Transform Serialization (Origin & View Angles)
+    // --------------------------------------------------------------------------
+    position_text = "none";
+    angles_text   = "none";
+
+    if (savedataHasValidPosition(position))
+    {
+        origin = position[0];
+        angles = position[1];
+        position_text = "" + int(origin[0]) + "," + int(origin[1]) + "," + int(origin[2]);
+        angles_text   = "" + int(angles[0]) + "," + int(angles[1]) + "," + int(angles[2]);
+    }
+
+    // --------------------------------------------------------------------------
+    // 2. Player Statistics Row (LP)
+    // --------------------------------------------------------------------------
     character_id = "unknown";
     if (savedata.size > 5)
         character_id = savedata[5];
 
-    position_text = "" + int(origin[0]) + "," + int(origin[1]) + "," + int(origin[2]);
-    angles_text = "" + int(angles[0]) + "," + int(angles[1]) + "," + int(angles[2]);
     stats_line = "LP|" + player_name + "|" + stats[0] + "|" + stats[1]
         + "|" + stats[2] + "|" + stats[3] + "|" + stats[4] + "|" + stats[5]
         + "|" + character_id + "|" + position_text + "|" + angles_text + "|" + savedata[4];
 
+    // --------------------------------------------------------------------------
+    // 3. Perks Row (LPe)
+    // --------------------------------------------------------------------------
     perks_line = "LPe|" + player_name;
     for (i = 0; i < perks.size; i++)
         perks_line = perks_line + "|" + perks[i];
 
+    // --------------------------------------------------------------------------
+    // 4. Weapons & Ammunition Row (LW)
+    // --------------------------------------------------------------------------
     weapons_line = "LW|" + player_name;
     for (i = 0; i < 6; i++)
         weapons_line = weapons_line + "|" + weapons[i];
@@ -453,8 +476,11 @@ savedataMemorySnapshotText(player_name, savedata)
         + "|" + weapons[14]
         + "|" + weapons[15] + "|" + weapons[16] + "|" + weapons[17];
 
+    // --------------------------------------------------------------------------
+    // 5. Map-Specific Equipment Row (LM)
+    // --------------------------------------------------------------------------
     map_equipment = "none";
-    if (savedata.size > 6)
+    if (savedata.size > 6 && savedata[6] != "")
         map_equipment = savedata[6];
     map_equipment_line = "LM|" + player_name + "|" + savedata[4]
         + "|" + map_equipment;
@@ -478,6 +504,16 @@ savedataClearMemorySnapshot(map_name, player_name)
 
 savedataClearPlayerLoadoutOnDeath(player)
 {
+    return savedataUpdatePlayerSnapshot(player, "death");
+}
+
+savedataClearPlayerPerksOnDowned(player)
+{
+    return savedataUpdatePlayerSnapshot(player, "downed");
+}
+
+savedataUpdatePlayerSnapshot(player, mode)
+{
     if (!IsDefined(player))
         return false;
 
@@ -487,41 +523,43 @@ savedataClearPlayerLoadoutOnDeath(player)
     if (!IsDefined(player_name) || player_name == "")
         player_name = "" + player GetGuid();
 
+    label = "downed perks";
+    if (mode == "death")
+        label = "death loadout";
+
     map_name = GetDvar("mapname");
     memory_snapshot = [];
     if (IsDefined(map_name) && map_name != "")
         memory_snapshot = savedataGetMemorySnapshot(map_name, player_name);
 
     scripts\sp\zom\save_game::savedata_telemetry(
-        "death loadout cleanup started player=" + player_name
+        label + " cleanup started player=" + player_name
     );
 
     if (IsDefined(memory_snapshot) && memory_snapshot.size >= 5)
     {
-        memory_snapshot = savedataClearSnapshotAfterDeath(memory_snapshot);
+        memory_snapshot = savedataApplySnapshotCleanup(memory_snapshot, mode, player);
         if (!savedataStoreMemorySnapshot(map_name, player_name, memory_snapshot))
             return false;
         scripts\sp\zom\save_game::savedata_telemetry(
-            "death loadout and transform cleared in memory; stats retained player="
-            + player_name
+            label + " cleared in memory; stats retained player=" + player_name
         );
     }
 
     if (IsDefined(level.save_load_file) && level.save_load_file == 0)
     {
         scripts\sp\zom\save_game::savedata_telemetry(
-            "death loadout and transform cleanup complete; stats retained player="
-            + player_name
+            label + " cleanup complete; stats retained player=" + player_name
         );
         return true;
     }
 
     if (GetDvarInt("scr_allowFileIo") != 1)
     {
-        Print("Savedata: player died, but saved loadout could not be cleared from disk for "
+        Print("Savedata: " + label + " could not be cleared from disk for "
             + player_name + ".");
         scripts\sp\zom\save_game::savedata_telemetry(
-            "death loadout cleanup failed player=" + player_name
+            label + " cleanup failed player=" + player_name
             + " reason=file_io_disabled"
         );
         return false;
@@ -531,8 +569,7 @@ savedataClearPlayerLoadoutOnDeath(player)
     if (!fs_testfile(path))
     {
         scripts\sp\zom\save_game::savedata_telemetry(
-            "death loadout cleanup no disk file; stats retained player="
-            + player_name
+            label + " cleanup no disk file; stats retained player=" + player_name
         );
         return true;
     }
@@ -543,7 +580,7 @@ savedataClearPlayerLoadoutOnDeath(player)
         Print("Savedata: refusing to modify a save with an invalid owner for "
             + player_name + ".");
         scripts\sp\zom\save_game::savedata_telemetry(
-            "death loadout cleanup failed player=" + player_name
+            label + " cleanup failed player=" + player_name
             + " reason=owner_mismatch"
         );
         return false;
@@ -555,17 +592,17 @@ savedataClearPlayerLoadoutOnDeath(player)
     if (!IsDefined(disk_snapshot) || disk_snapshot.size < 5
         || disk_snapshot[4] == "")
     {
-        Print("Savedata: could not validate the save for dead player "
-            + player_name + "; file was left unchanged.");
+        Print("Savedata: could not validate the save for " + player_name
+            + "; file was left unchanged.");
         scripts\sp\zom\save_game::savedata_telemetry(
-            "death loadout cleanup failed player=" + player_name
+            label + " cleanup failed player=" + player_name
             + " reason=invalid_save_file"
         );
         return false;
     }
 
-    disk_snapshot = savedataClearSnapshotAfterDeath(disk_snapshot);
-    if (!savedataWriteSnapshotAfterDeath(path, player_name, disk_snapshot))
+    disk_snapshot = savedataApplySnapshotCleanup(disk_snapshot, mode, player);
+    if (!savedataWriteSnapshotToDisk(path, player_name, disk_snapshot))
         return false;
 
     if (IsDefined(map_name) && map_name != ""
@@ -576,56 +613,125 @@ savedataClearPlayerLoadoutOnDeath(player)
     }
 
     scripts\sp\zom\save_game::savedata_telemetry(
-        "death loadout and transform cleared on disk; stats retained player="
-        + player_name
+        label + " cleared on disk; stats retained player=" + player_name
     );
     return true;
 }
 
-savedataClearSnapshotAfterDeath(savedata)
+// ==============================================================================
+// SNAPSHOT STATISTICS SYNCHRONIZATION (DOWNED & DEATH)
+// ==============================================================================
+savedataSyncSnapshotStats(savedata, mode, player)
 {
-    perks = [];
-    for (i = 0; i < 4; i++)
-        perks[i] = "none";
+    if (!IsDefined(player) || !IsDefined(savedata) || savedata.size < 1)
+        return savedata;
 
-    weapons = [];
-    for (i = 0; i < 21; i++)
-        weapons[i] = "none";
-    weapons[6] = "0";
-    weapons[7] = "0";
-    weapons[8] = "0";
-    weapons[9] = "0";
-    weapons[10] = "0";
-    weapons[11] = "0";
-    weapons[12] = "0";
-    weapons[13] = "0";
-    weapons[14] = "0";
-    weapons[16] = "0";
-    weapons[17] = "0";
-    weapons[18] = "0";
-    weapons[19] = "0";
-    weapons[20] = "0";
+    saved_stats = savedata[0];
+    live_row    = scripts\sp\zom\save_game::savedata_capture_stats(player);
 
-    savedata[1] = perks;
-    savedata[2] = weapons;
-    savedata[3] = [];
-    if (savedata.size > 6)
-        savedata[6] = "none";
+    updated_stats = [];
+    for (i = 0; i < 6; i++)
+        updated_stats[i] = live_row[i];
+
+    // --------------------------------------------------------------------------
+    // Preserve & Guarantee Downs Increment Without Double-Counting
+    // --------------------------------------------------------------------------
+    saved_downs = 0;
+    if (IsDefined(saved_stats) && saved_stats.size > 3)
+        saved_downs = int(saved_stats[3]);
+
+    live_downs = int(updated_stats[3]);
+
+    if (mode == "downed")
+    {
+        if (live_downs > saved_downs)
+            updated_stats[3] = live_downs;
+        else
+            updated_stats[3] = saved_downs + 1;
+    }
+    else if (saved_downs > live_downs)
+    {
+        updated_stats[3] = saved_downs;
+    }
+
+    savedata[0] = updated_stats;
     return savedata;
 }
 
-savedataHasValidPosition(position)
+// ==============================================================================
+// SNAPSHOT CLEANUP (DOWNED & DEATH STATES)
+// ==============================================================================
+savedataApplySnapshotCleanup(savedata, mode, player)
 {
-    return IsDefined(position) && position.size >= 2
-        && IsDefined(position[0]) && IsDefined(position[1]);
+    // --------------------------------------------------------------------------
+    // 0. Synchronize Live Statistics (Including Downs Count)
+    // --------------------------------------------------------------------------
+    savedata = savedataSyncSnapshotStats(savedata, mode, player);
+
+    // --------------------------------------------------------------------------
+    // 1. Clear All Perks (Always Lost on Downed or Death)
+    // --------------------------------------------------------------------------
+    perks = [];
+    for (i = 0; i < 4; i++)
+        perks[i] = "none";
+    savedata[1] = perks;
+
+    // --------------------------------------------------------------------------
+    // 2. Clear Third Weapon on Downed (Mule Kick Lost)
+    // --------------------------------------------------------------------------
+    if (mode == "downed")
+    {
+        weapons = savedata[2];
+        if (IsDefined(weapons) && weapons.size > 17)
+        {
+            weapons[15] = "none";
+            weapons[16] = "0";
+            weapons[17] = "0";
+            savedata[2] = weapons;
+        }
+    }
+
+    // --------------------------------------------------------------------------
+    // 3. Clear Full Loadout, Transform & Map Equipment on Final Death
+    // --------------------------------------------------------------------------
+    if (mode == "death")
+    {
+        weapons = [];
+        for (i = 0; i < 21; i++)
+            weapons[i] = "none";
+        weapons[6]  = "0";
+        weapons[7]  = "0";
+        weapons[8]  = "0";
+        weapons[9]  = "0";
+        weapons[10] = "0";
+        weapons[11] = "0";
+        weapons[12] = "0";
+        weapons[13] = "0";
+        weapons[14] = "0";
+        weapons[16] = "0";
+        weapons[17] = "0";
+        weapons[18] = "0";
+        weapons[19] = "0";
+        weapons[20] = "0";
+
+        savedata[2] = weapons;
+        savedata[3] = [];
+        if (savedata.size > 6)
+            savedata[6] = "none";
+    }
+
+    return savedata;
 }
 
-savedataWriteSnapshotAfterDeath(path, player_name, savedata)
+savedataWriteSnapshotToDisk(path, player_name, savedata)
 {
     if (!IsDefined(savedata) || savedata.size < 5)
         return false;
 
     stats = savedata[0];
+    perks = savedata[1];
+    weapons = savedata[2];
+
     position_text = "none";
     angles_text = "none";
     if (savedataHasValidPosition(savedata[3]))
@@ -638,6 +744,7 @@ savedataWriteSnapshotAfterDeath(path, player_name, savedata)
         angles_text = "" + int(angles[0]) + "," + int(angles[1])
             + "," + int(angles[2]);
     }
+
     character_id = "unknown";
     if (savedata.size > 5)
         character_id = savedata[5];
@@ -646,17 +753,28 @@ savedataWriteSnapshotAfterDeath(path, player_name, savedata)
         + "|" + stats[2] + "|" + stats[3] + "|" + stats[4] + "|" + stats[5]
         + "|" + character_id + "|" + position_text + "|" + angles_text
         + "|" + savedata[4];
-    perks_line = "LPe|" + player_name + "|none|none|none|none";
-    weapons_line = "LW|" + player_name
-        + "|none|none|none|none|none|none"
-        + "|0|0|0|0|0|none|0|0";
-    equipment_line = "LM|" + player_name + "|" + savedata[4] + "|none";
+
+    perks_line = "LPe|" + player_name;
+    for (i = 0; i < perks.size; i++)
+        perks_line = perks_line + "|" + perks[i];
+
+    weapons_line = "LW|" + player_name;
+    for (i = 0; i < 6; i++)
+        weapons_line = weapons_line + "|" + weapons[i];
+    weapons_line = weapons_line + "|" + weapons[6] + "|" + weapons[7]
+        + "|" + weapons[10] + "|" + weapons[11]
+        + "|" + weapons[14]
+        + "|" + weapons[15] + "|" + weapons[16] + "|" + weapons[17];
+
+    map_equipment = "none";
+    if (savedata.size > 6 && savedata[6] != "")
+        map_equipment = savedata[6];
+    equipment_line = "LM|" + player_name + "|" + savedata[4] + "|" + map_equipment;
 
     file = fs_fopen(path, "write");
     if (file == 0)
     {
-        Print("Savedata: could not open " + path
-            + " to clear the dead player's loadout.");
+        Print("Savedata: could not open " + path + " to update player snapshot.");
         return false;
     }
 
@@ -666,13 +784,19 @@ savedataWriteSnapshotAfterDeath(path, player_name, savedata)
         || !fs_writeline(file, equipment_line))
     {
         fs_fclose(file);
-        Print("Savedata: failed to clear the loadout in " + path
+        Print("Savedata: failed to update " + path
             + "; player statistics were not intentionally removed.");
         return false;
     }
 
     fs_fclose(file);
     return true;
+}
+
+savedataHasValidPosition(position)
+{
+    return IsDefined(position) && position.size >= 2
+        && IsDefined(position[0]) && IsDefined(position[1]);
 }
 
 savedataWatchPlayerDowned()
@@ -686,6 +810,7 @@ savedataWatchPlayerDowned()
         self waittill("player_downed");
         self.savedataIsDowned = true;
         self scripts\sp\zom\listeners\listener_perks::remove_all_perks();
+        savedataClearPlayerPerksOnDowned(self);
         scripts\sp\zom\save_game::savedata_telemetry(
             "player downed; perks removed and autosave paused player="
             + self.savedataPlayerName
@@ -722,6 +847,9 @@ savedataWatchPlayerDeath()
     }
 }
 
+// ==============================================================================
+// MOON EQUIPMENT RESTORATION (P.E.S. & HACKER)
+// ==============================================================================
 savedataRestoreMoonEquipment(equipment, player_name)
 {
     map_name = GetDvar("mapname");
@@ -730,15 +858,47 @@ savedataRestoreMoonEquipment(equipment, player_name)
         && (equipment == "equip_gasmask_zm"
             || equipment == "equip_hacker_zm"))
     {
-        self TakeWeapon("equip_gasmask_zm");
-        self TakeWeapon("equip_hacker_zm");
+        // ----------------------------------------------------------------------
+        // 1. Resolve Native Equipment API Dynamically
+        // ----------------------------------------------------------------------
+        take_func = getFunction("maps/_zombiemode_equipment", "equipment_take");
+        give_func = getFunction("maps/_zombiemode_equipment", "equipment_give");
 
-        self GiveWeapon(equipment);
-        self SetActionSlot(1, "weapon", equipment);
-        scripts\sp\zom\save_game::savedata_telemetry(
-            "Moon equipment restored player=" + player_name
-            + " equipment=" + equipment
-        );
+        // ----------------------------------------------------------------------
+        // 2. Clear Any Existing Moon Equipment
+        // ----------------------------------------------------------------------
+        if (IsDefined(take_func))
+        {
+            self [[ take_func ]]("equip_gasmask_zm");
+            self [[ take_func ]]("equip_hacker_zm");
+        }
+        else
+        {
+            self TakeWeapon("equip_gasmask_zm");
+            self TakeWeapon("equip_hacker_zm");
+        }
+
+        // ----------------------------------------------------------------------
+        // 3. Grant & Initialize Saved Equipment
+        // ----------------------------------------------------------------------
+        if (IsDefined(give_func))
+        {
+            self [[ give_func ]](equipment);
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "Moon equipment restored via equipment_give player=" + player_name
+                + " equipment=" + equipment
+            );
+        }
+        else
+        {
+            // Fallback if the native equipment API is unavailable
+            self GiveWeapon(equipment);
+            self SetActionSlot(1, "weapon", equipment);
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "Moon equipment restored via fallback player=" + player_name
+                + " equipment=" + equipment
+            );
+        }
     }
     else
     {
@@ -808,6 +968,8 @@ savedataRestorePerksAndWeapons(perks, weapons, map_equipment)
         + " perks=" + perk_names
         + " additionalprimaryweapon_before=" + additional_perk_before
         + " saved_weapon3=" + weapon_3);
+    
+    self DisableWeapons();
 
     if (has_saved_perks)
         self scripts\sp\zom\listeners\listener_perks::add_perks(perks);
@@ -830,6 +992,8 @@ savedataRestorePerksAndWeapons(perks, weapons, map_equipment)
 
     if (has_saved_perks || has_saved_weapons)
         wait 2;
+    
+    self EnableWeapons();
 
     if (has_saved_weapons)
     {
