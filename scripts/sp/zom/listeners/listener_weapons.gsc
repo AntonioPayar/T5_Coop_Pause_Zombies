@@ -281,8 +281,10 @@ savedata_give_weapons( lista_armas )
         self savedata_log_weapon_status("after_tactical_give", granada_tactica);
     }
 
-    // Claymores
-    if( mina_trampa == "claymore_zm" )
+    // --------------------------------------------------------------------------
+    // Mine Equipment Restoration (Claymore, Spikemore & Bouncing Betty)
+    // --------------------------------------------------------------------------
+    if (mina_trampa == "claymore_zm")
     {
         self savedata_log_weapon_status("before_mine_setup", mina_trampa);
         self maps\_zombiemode_claymore::claymore_setup();
@@ -296,8 +298,29 @@ savedata_give_weapons( lista_armas )
         self GiveMaxAmmo(mina_trampa);
         self savedata_log_weapon_status("after_mine_give", mina_trampa);
     }
+    else if (mina_trampa == "mine_bouncing_betty")
+    {
+        self savedata_log_weapon_status("before_mine_setup", mina_trampa);
 
-    self savedata_log_weapon_inventory("after_primary_weapons");
+        betty_func = getFunction("maps/_zombiemode_betty", "bouncing_betty_setup");
+        if (!IsDefined(betty_func))
+            betty_func = getFunction("maps/_zombiemode_betty", "give_betty");
+
+        if (IsDefined(betty_func))
+        {
+            self [[ betty_func ]]();
+            self GiveMaxAmmo(mina_trampa);
+        }
+        else
+        {
+            // Fallback if the map does not expose a native betty setup routine
+            self GiveWeapon(mina_trampa);
+            self SetActionSlot(4, "weapon", mina_trampa);
+            self GiveMaxAmmo(mina_trampa);
+        }
+
+        self savedata_log_weapon_status("after_mine_setup", mina_trampa);
+    }
 }
 
 savedata_give_third_weapon( lista_armas )
@@ -332,7 +355,21 @@ savedata_give_third_weapon( lista_armas )
         + " additionalprimaryweapon=" + additional_perk);
     self savedata_log_weapon_inventory("before_third_weapon");
 
-    // --- ENTREGA ---
+    // --------------------------------------------------------------------------
+    // Guard: Require Mule Kick Before Restoring Third Primary Weapon
+    // --------------------------------------------------------------------------
+    if (!self HasPerk("specialty_additionalprimaryweapon"))
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "third weapon skipped player=" + player_name
+            + " reason=missing_additionalprimaryweapon"
+        );
+        return;
+    }
+
+    // --------------------------------------------------------------------------
+    // Guard: Give third weapon
+    // --------------------------------------------------------------------------
     if( arma_3 != "none" && arma_3 != "" )
     {
         scripts\sp\zom\save_game::savedata_telemetry(

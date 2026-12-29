@@ -406,8 +406,12 @@ parse_player_line(linea)
     stats[5] = int(datos[7]);
 
     pos_data = [];
-    pos_data[0] = StringToVector(datos[9]);
-    pos_data[1] = StringToVector(datos[10]);
+    if (datos[9] != "none" && datos[10] != "none"
+        && datos[9] != "" && datos[10] != "")
+    {
+        pos_data[0] = StringToVector(datos[9]);
+        pos_data[1] = StringToVector(datos[10]);
+    }
 
     resultado = [];
     resultado[0] = datos[1];

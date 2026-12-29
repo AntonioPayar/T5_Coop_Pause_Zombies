@@ -112,7 +112,8 @@ savedata_capture_weapons(p)
         current_weapon = weapon_list[i];
 
         if (current_weapon == "frag_grenade_zm"
-            || current_weapon == "sticky_grenade_zm")
+            || current_weapon == "sticky_grenade_zm"
+            || current_weapon == "stielhandgranate")
         {
             if (current_weapon == "sticky_grenade_zm"
                 || weapons[2] != "sticky_grenade_zm")
@@ -134,7 +135,8 @@ savedata_capture_weapons(p)
                 + weapons[14]);
         }
         else if (current_weapon == "claymore_zm"
-            || current_weapon == "spikemore_zm")
+            || current_weapon == "spikemore_zm"
+            || current_weapon == "mine_bouncing_betty")
         {
             weapons[4] = current_weapon;
             savedata_telemetry("capture classified player=" + player_name

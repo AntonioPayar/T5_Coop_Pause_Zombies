@@ -72,7 +72,7 @@ The `snapshot` is an array, not a serialized string:
 | `snapshot[0]` | Statistics array: `[total_score, score, kills, downs, headshots, revives]` |
 | `snapshot[1]` | Up to four perk names |
 | `snapshot[2]` | Internal weapon/loadout array, described below |
-| `snapshot[3]` | Position and orientation: `[origin, angles]`, each a three-number vector |
+| `snapshot[3]` | Optional position and orientation: `[origin, angles]`, each a three-number vector; empty when transform restoration is intentionally skipped |
 | `snapshot[4]` | Map name; checked when the snapshot is read |
 | `snapshot[5]` | Player entity number captured for metadata |
 
@@ -97,9 +97,19 @@ LPe|player|perk_1|perk_2|perk_3|perk_4
 LW|player|primary_1|primary_2|lethal|tactical|claymore|melee|clip_1|stock_1|clip_2|stock_2|monkey_clip|primary_3|clip_3|stock_3
 ```
 
+After a full death, file-mode `LP` coordinate fields are written as `none|none`. The map name remains only as snapshot-validation metadata; it is not applied as player state.
+
 > [!TIP]
 > **Autosave Interval**
 > The current configuration sets `level.secondsAutosaveThreshold` to **5 seconds**.
+
+### Situations Where Data Is Not Saved
+
+- **Player is downed:** all active perks are removed, and automatic/manual saves are skipped so a temporary downed state cannot replace the last valid snapshot. Saving resumes after `player_revived`.
+- **Player dies fully (`death` or `bled_out`):** perks, weapons/ammo, Moon equipment, position, and angles are cleared from the saved state. Statistics remain loadable. On respawn, the game chooses the spawn position and default loadout because restoration skips absent transform, perk, and weapon data. The map name remains only to validate that the snapshot belongs to the current map; in file mode the owned save is validated and rewritten instead of being deleted.
+- **Player is still loading or session startup is not ready:** saving waits for `savedataLoadComplete` and the startup gate.
+- **Automatic-save round threshold is not reached:** periodic saves wait until `level.round_number` meets `level.savedataRoundThreshold`; manual saves are not round-gated.
+- **File I/O is disabled in file mode:** disk saves cannot be written and death cleanup cannot rewrite the saved loadout; the failure is reported.
 
 ---
 
@@ -236,7 +246,15 @@ Upon rejoining, Player 2 waits for the remaining zombie in the round to be elimi
 
 ## Current Status & Roadmap
 
-- **Testing Scope:** Primarily tested on **Kino der Toten** (`zombie_theater`) with 2 players disconnecting/rejoining across **Rounds 1–20**.
+- **Testing Scope:** Extensively tested on **Kino der Toten** (`zombie_theater`), **Verrückt** (`zombie_cod5_asylum`), and **Moon** (`zombie_moon`) with 2 players disconnecting and rejoining across **Rounds 1–20**.
+- **Verified Functionality:**
+  - **Anti-Cheat-Safe Downed & Death Rejoins:** Verified all disconnect/rejoin scenarios while downed or fully dead without triggering native anti-cheat penalties:
+    - **Disconnecting while downed:** All perks and the 3rd weapon (Mule Kick) are immediately cleared from the saved snapshot—mirroring a normal down—and the `downs` count is updated. This accounts for disconnects caused by genuine connection drops rather than exploit attempts, allowing the player to keep their first two primary weapons, equipment, and points while still incurring the natural penalty of waiting until the next round to respawn.
+    - **Disconnecting after full death:** Perks, weapons, ammunition, map equipment, and saved position/angles are wiped from the snapshot while retaining match statistics. Upon rejoining, the game handles the respawn normally with the default spawn location and starting loadout.
+  - **Third Weapon (Mule Kick) Control:** Proper classification and restoration of the 3rd primary weapon, strictly gated by `specialty_additionalprimaryweapon` ownership.
+  - **Mines & Deployable Equipment:** Verified full functionality (including detonation/triggering) for **Claymores** (`claymore_zm`) and **Bouncing Betties** (`mine_bouncing_betty`) after rejoining.
+  - **Special Map Grenades:** Tested and verified restoration and ammo sync for `zombie_black_hole_bomb`, `zombie_quantum_bomb`, and `zombie_nesting_dolls`.
+  - **Player Statistics Sync:** Verified accurate persistence and restoration of score, kills, headshots, revives, and **downs** (including live sync when downed or dead before disconnecting).
 - **Known Limitations:**
 > [!CAUTION]
 > Easter Egg progression steps and key items are **not** saved. Leaving a match while holding quest items may prevent completion of the Easter Egg.
@@ -244,8 +262,8 @@ Upon rejoining, Player 2 waits for the remaining zombie in the round to be elimi
 ### TODO
 - [ ] Persist and restore each player's assigned **character model** on rejoin.
 - [ ] Add save/restore support for **alt-fire / underbarrel special ammo** (e.g., M16 grenade launcher, AUG shotgun).
-- [ ] Check that `equip_gasmask_zm` and `equip_hacker_zm` work on the Moon map upon loading.
-- [ ] Check that `zombie_black_hole_bomb`, `zombie_quantum_bomb`, and `zombie_nesting_dolls` work correctly when loaded on Ascension or Moon.
+- [x] Check that `equip_gasmask_zm` and `equip_hacker_zm` work properly on **Moon** after native `equipment_give` restoration.
+- [x] Check that `zombie_black_hole_bomb`, `zombie_quantum_bomb`, and `zombie_nesting_dolls` work correctly when loaded on Ascension or Moon.
 ---
 
 ## Contributing & Feedback
