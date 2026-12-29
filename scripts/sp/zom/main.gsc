@@ -1,13 +1,11 @@
 #include maps\_utility;
 #include common_scripts\utility;
 #include maps\_zombiemode_utility;
-#include scripts\sp\zom\save_game;
-#include scripts\sp\zom\listeners\save_listener;
 
 
 /*
 ======================================================================
-    T5_Rejoin_Sync v0.0.1  --  System for saving/loading data when joining a co-op game in Black Ops Zombies
+    T5_Rejoin_Sync v1.0.0  --  System for saving/loading data when joining a co-op game in Black Ops Zombies
     Plutonium T5
 
     by AntonioPayar
@@ -110,6 +108,6 @@ onPlayerSpawned()
     self.score = 500000;
     self EnableInvulnerability(); 
 
-    self iPrintLn("^3Mod Coop Pause Zombies ^2"+"0.2.02"+"^3 loaded");
+    self iPrintLn("^3Mod T5_Rejoin_Sync ^2"+"1.0.0"+"^3 loaded");
 
 }

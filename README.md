@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="images/icon_rejoin_sync.png" alt="T5_Rejoin_Sync Logo" width="220" />
+<img src="images/icon_rejoin_sync.png" alt="T5_Rejoin_Sync Logo" width="320" />
 
 # T5 Co-op Pause Zombies (`T5_Rejoin_Sync`)
 
@@ -36,13 +36,13 @@ In *Call of Duty: Black Ops* (T5) Zombies, private matches allow players to leav
 
 > [!NOTE]
 > **Pause Key Behavior**
-> The current GSC scripts do not register a custom pause key or implement a separate pause handler. Use the native pause functionality provided by your T5/Plutonium setup.
+> The current GSC scripts **do not register a custom pause key** or implement a separate pause handler. Use the native pause functionality provided by your T5/Plutonium setup.
 
 ---
 
 ## How It Works & What It Saves
 
-The mod captures a **player-state snapshot** for every connected player at regular intervals, storing it in memory (and optionally persisting it to disk). Player save monitors wait between checks and terminate cleanly when a player disconnects or the match ends.
+The mod captures a **player-state snapshot** for every connected player at regular intervals, storing it in memory (and optionally for debug persisting it to disk). Player save monitors wait between checks and terminate cleanly when a player disconnects or the match ends.
 
 ### Snapshot Data
 | Category | Saved Fields |
@@ -136,8 +136,6 @@ Ideal for players who just want to drop in the release build and play.
    set scr_allowFileIo 1
    ```
 5. Launch a private match (`ZOMBIES -> ONLINE -> PRIVATE MATCH`) on your chosen map:
-
-   https://github.com/user-attachments/assets/3a0e9ebe-8703-4a85-b692-8f8e8a84ee5c
 
 6. Confirm the installation by checking the top-left corner on match start for:
    ```text
@@ -240,13 +238,14 @@ Upon rejoining, Player 2 waits for the remaining zombie in the round to be elimi
 
 - **Testing Scope:** Primarily tested on **Kino der Toten** (`zombie_theater`) with 2 players disconnecting/rejoining across **Rounds 1–20**.
 - **Known Limitations:**
-  > [!IMPORTANT]
-  > Easter Egg progression steps and key items are **not** saved. Leaving a match while holding quest items may prevent completion of the Easter Egg.
+> [!CAUTION]
+> Easter Egg progression steps and key items are **not** saved. Leaving a match while holding quest items may prevent completion of the Easter Egg.
 
 ### TODO
 - [ ] Persist and restore each player's assigned **character model** on rejoin.
 - [ ] Add save/restore support for **alt-fire / underbarrel special ammo** (e.g., M16 grenade launcher, AUG shotgun).
-
+- [ ] Check that `equip_gasmask_zm` and `equip_hacker_zm` work on the Moon map upon loading.
+- [ ] Check that `zombie_black_hole_bomb`, `zombie_quantum_bomb`, and `zombie_nesting_dolls` work correctly when loaded on Ascension or Moon.
 ---
 
 ## Contributing & Feedback

@@ -306,12 +306,17 @@ savedataLoadPlayer()
     self.savedataWeapons = savedata[2];
     self.savedataPosition = savedata[3];
     self.savedataHasSavegame = true;
+    map_equipment = "";
+    if (savedata.size > 6)
+        map_equipment = savedata[6];
 
     self.savedataApplied = true;
     self SetOrigin(self.savedataPosition[0]);
     self SetPlayerAngles(self.savedataPosition[1]);
     self scripts\sp\zom\listeners\listener_statistics::apply_stats(self.savedataStats);
-    self savedataRestorePerksAndWeapons(self.savedataPerks, self.savedataWeapons);
+    self savedataRestorePerksAndWeapons(
+        self.savedataPerks, self.savedataWeapons, map_equipment
+    );
 
     if (!savedata_from_memory)
     {
@@ -431,7 +436,14 @@ savedataMemorySnapshotText(player_name, savedata)
         + "|" + weapons[14]
         + "|" + weapons[15] + "|" + weapons[16] + "|" + weapons[17];
 
-    return stats_line + "\n" + perks_line + "\n" + weapons_line;
+    map_equipment = "none";
+    if (savedata.size > 6)
+        map_equipment = savedata[6];
+    map_equipment_line = "LM|" + player_name + "|" + savedata[4]
+        + "|" + map_equipment;
+
+    return stats_line + "\n" + perks_line + "\n" + weapons_line
+        + "\n" + map_equipment_line;
 }
 
 savedataClearMemorySnapshot(map_name, player_name)
@@ -447,7 +459,43 @@ savedataClearMemorySnapshot(map_name, player_name)
     level.savedataCache[map_name] = map_cache;
 }
 
-savedataRestorePerksAndWeapons(perks, weapons)
+savedataRestoreMoonEquipment(equipment, player_name)
+{
+    map_name = GetDvar("mapname");
+    if (IsDefined(map_name) && map_name == "zombie_moon"
+        && IsDefined(equipment) && equipment != "")
+    {
+        self TakeWeapon("equip_gasmask_zm");
+        self TakeWeapon("equip_hacker_zm");
+
+        if (equipment == "equip_gasmask_zm"
+            || equipment == "equip_hacker_zm")
+        {
+            self GiveWeapon(equipment);
+            self SetActionSlot(1, "weapon", equipment);
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "Moon equipment restored player=" + player_name
+                + " equipment=" + equipment
+            );
+        }
+        else
+        {
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "Moon equipment restore skipped player=" + player_name
+                + " reason=no_saved_equipment"
+            );
+        }
+    }
+    else if (!IsDefined(equipment) || equipment == "")
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "Moon equipment restore skipped player=" + player_name
+            + " reason=legacy_snapshot_without_equipment_record"
+        );
+    }
+}
+
+savedataRestorePerksAndWeapons(perks, weapons, map_equipment)
 {
     self endon("disconnect");
     level endon("end_game");
@@ -498,6 +546,7 @@ savedataRestorePerksAndWeapons(perks, weapons)
         + " saved_weapon3=" + weapon_3
     );
     self scripts\sp\zom\listeners\listener_weapons::savedata_give_third_weapon(weapons);
+    self savedataRestoreMoonEquipment(map_equipment, player_name);
     scripts\sp\zom\save_game::savedata_telemetry(
         "restore sequence complete: player=" + player_name
     );
@@ -626,6 +675,13 @@ savedataSavePlayer(player, announce)
     {
         fs_fclose(file);
         Print("Savedata: failed writing weapons.");
+        return false;
+    }
+
+    if (!scripts\sp\zom\save_game::save_map_equipment(player, file))
+    {
+        fs_fclose(file);
+        Print("Savedata: failed writing map equipment.");
         return false;
     }
 

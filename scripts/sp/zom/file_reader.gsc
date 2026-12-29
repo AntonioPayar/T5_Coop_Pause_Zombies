@@ -295,6 +295,39 @@ parse_perks_line(linea)
     return resultado;
 }
 
+parse_map_equipment_line(linea)
+{
+    datos = StrTok(linea, "|");
+    if (datos.size == 0 || datos[0] != "LM")
+        return [];
+
+    if (datos.size != 4)
+    {
+        Print("ERROR FORMATO MOON EQUIPMENT: Línea LM incompleta.");
+        return [];
+    }
+
+    if (datos[3] != "none"
+        && datos[3] != "equip_gasmask_zm"
+        && datos[3] != "equip_hacker_zm")
+    {
+        Print("ERROR FORMATO MOON EQUIPMENT: Objeto no reconocido.");
+        return [];
+    }
+
+    if (datos[3] != "none" && datos[2] != "zombie_moon")
+    {
+        Print("ERROR FORMATO MOON EQUIPMENT: Objeto Moon guardado para otro mapa.");
+        return [];
+    }
+
+    resultado = [];
+    resultado[0] = datos[1];
+    resultado[1] = datos[2];
+    resultado[2] = datos[3];
+    return resultado;
+}
+
 init_perks_cache()
 {
     init_perks_cache_from_file("load_perks.txt");

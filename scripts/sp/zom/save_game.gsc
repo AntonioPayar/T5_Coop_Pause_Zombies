@@ -122,12 +122,15 @@ savedata_capture_weapons(p)
             savedata_telemetry("capture classified player=" + player_name
                 + " weapon=" + current_weapon + " slot=lethal");
         }
-        else if (current_weapon == "zombie_cymbal_monkey")
+        else if (current_weapon == "zombie_cymbal_monkey"
+            || current_weapon == "zombie_black_hole_bomb"
+            || current_weapon == "zombie_nesting_dolls"
+            || current_weapon == "zombie_quantum_bomb")
         {
             weapons[3] = current_weapon;
             weapons[14] = p GetWeaponAmmoClip(current_weapon);
             savedata_telemetry("capture classified player=" + player_name
-                + " weapon=" + current_weapon + " slot=tactical clip="
+                + " weapon=" + current_weapon + " slot=special_grenade clip="
                 + weapons[14]);
         }
         else if (current_weapon == "claymore_zm"
@@ -142,6 +145,13 @@ savedata_capture_weapons(p)
             weapons[5] = current_weapon;
             savedata_telemetry("capture classified player=" + player_name
                 + " weapon=" + current_weapon + " slot=melee");
+        }
+        else if (current_weapon == "equip_gasmask_zm"
+            || current_weapon == "equip_hacker_zm")
+        {
+            savedata_telemetry("capture excluded Moon equipment player="
+                + player_name + " weapon=" + current_weapon);
+            continue;
         }
         else if (current_weapon == "zombie_bowie_flourish"
             || current_weapon == "zombie_knuckle_crack")
@@ -249,6 +259,47 @@ savedata_capture_perks(p)
     return perks;
 }
 
+savedata_capture_map_equipment(p, map_name)
+{
+    if (map_name != "zombie_moon")
+        return "none";
+
+    weapon_list = p GetWeaponsList();
+    has_pes = false;
+    has_hacker = false;
+    for (i = 0; i < weapon_list.size; i++)
+    {
+        if (weapon_list[i] == "equip_gasmask_zm")
+            has_pes = true;
+        else if (weapon_list[i] == "equip_hacker_zm")
+            has_hacker = true;
+    }
+
+    equipment = "none";
+    if (has_hacker)
+        equipment = "equip_hacker_zm";
+    else if (has_pes)
+        equipment = "equip_gasmask_zm";
+
+    player_name = "unknown";
+    if (IsDefined(p.savedataPlayerName) && p.savedataPlayerName != "")
+        player_name = p.savedataPlayerName;
+    else if (IsDefined(p.playername) && p.playername != "")
+        player_name = p.playername;
+
+    has_pes_text = "no";
+    if (has_pes)
+        has_pes_text = "yes";
+    has_hacker_text = "no";
+    if (has_hacker)
+        has_hacker_text = "yes";
+    savedata_telemetry("capture Moon equipment player=" + player_name
+        + " saved=" + equipment
+        + " has_pes=" + has_pes_text
+        + " has_hacker=" + has_hacker_text);
+    return equipment;
+}
+
     // -------------------------------------------------------------
     // SAVE IN MEMORY
     // -------------------------------------------------------------
@@ -280,6 +331,7 @@ savedata_capture_snapshot(p)
     snapshot[3] = position;
     snapshot[4] = map_name;
     snapshot[5] = stats_row[6];
+    snapshot[6] = savedata_capture_map_equipment(p, map_name);
     return snapshot;
 }
 
@@ -355,5 +407,25 @@ save_perks(p, file)
     for (i = 0; i < perks_save.size; i++)
         line = line + "|" + perks_save[i];
 
+    return fs_writeline(file, line);
+}
+
+save_map_equipment(p, file)
+{
+    if (!IsDefined(p) || !IsDefined(file))
+        return false;
+
+    player_name = p.savedataPlayerName;
+    if (!IsDefined(player_name) || player_name == "")
+        player_name = p.playername;
+    if (!IsDefined(player_name) || player_name == "")
+        player_name = "" + p GetGuid();
+
+    map_name = GetDvar("mapname");
+    if (!IsDefined(map_name) || map_name == "")
+        return false;
+
+    equipment = savedata_capture_map_equipment(p, map_name);
+    line = "LM|" + player_name + "|" + map_name + "|" + equipment;
     return fs_writeline(file, line);
 }

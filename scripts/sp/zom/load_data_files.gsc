@@ -26,6 +26,8 @@ load_data_files(target_player_name, filename)
     position = [];
     map_name = "";
     character_id = "";
+    map_equipment = "";
+    map_equipment_map = "";
     has_stats = false;
     has_perks = false;
     has_weapons = false;
@@ -59,12 +61,27 @@ load_data_files(target_player_name, filename)
             weapons = weapons_data[1];
             has_weapons = true;
         }
+
+        map_equipment_data =
+            scripts\sp\zom\file_reader::parse_map_equipment_line(line);
+        if (map_equipment_data.size >= 3
+            && map_equipment_data[0] == target_player_name)
+        {
+            map_equipment_map = map_equipment_data[1];
+            map_equipment = map_equipment_data[2];
+        }
     }
 
     fs_fclose(file);
 
     if (!has_stats || !has_perks || !has_weapons)
         return [];
+
+    if (map_equipment_map != "" && map_equipment_map != map_name)
+    {
+        Print("Savedata: Moon equipment map does not match the player snapshot.");
+        map_equipment = "";
+    }
 
     savedata = [];
     savedata[0] = stats;
@@ -73,6 +90,7 @@ load_data_files(target_player_name, filename)
     savedata[3] = position;
     savedata[4] = map_name;
     savedata[5] = character_id;
+    savedata[6] = map_equipment;
 
     return savedata;
 }

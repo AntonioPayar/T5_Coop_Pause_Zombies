@@ -10,11 +10,11 @@ All runtime GSC code is under `scripts\sp\zom\`.
 | --- | --- |
 | `main.gsc` | Entry point, save-mode configuration, round threshold, connection listener, and spawn gating. |
 | `listeners\save_listener.gsc` | Per-player save/load lifecycle, periodic and manual saves, startup cleanup, game-over cleanup. |
-| `save_game.gsc` | Captures player state for memory snapshots and serializes statistics, perks, and weapons into the open save file. |
-| `load_data_files.gsc` | Reads the active per-player save file and parses its `LP`, `LPe`, and `LW` rows. |
+| `save_game.gsc` | Captures player state for memory snapshots and serializes statistics, perks, weapons, and map equipment into the open save file. |
+| `load_data_files.gsc` | Reads the active per-player save file and parses its `LP`, `LPe`, `LW`, and optional `LM` rows. |
 | `file_reader.gsc` | Shared parsers and older file/cache helper routines. The active per-player loader calls its line parsers. |
 | `listeners\listener_statistics.gsc` | Applies loaded score and statistics to the player. |
-| `listeners\listener_weapons.gsc` | Rebuilds the player's inventory and ammunition, including the optional third weapon. |
+| `listeners\listener_weapons.gsc` | Rebuilds the player's inventory and ammunition, including special map grenades and the optional third weapon. |
 | `listeners\listener_perks.gsc` | Restores perks and handles solo Quick Revive behavior. |
 
 `missingasset.csv` is not part of the save/load lifecycle. `.gitignore` excludes runtime `scriptdata` contents and `games_mp.log`; do not commit player save files or runtime logs.
@@ -26,17 +26,17 @@ All runtime GSC code is under `scripts\sp\zom\`.
 `main::init()` starts `waitForZombiesMatch()`. That worker waits for the map's `begin_spawning` flag before initializing the save system. It then:
 
 1. Sets server timeout values and player backward/strafe speed scales.
-2. Sets `level.save_load_file = 1`, `level.savedataRoundThreshold = 0`, and `level.secondsAutosaveThreshold = 10`.
+2. Sets `level.save_load_file = 0`, `level.save_load_telemetry = 1`, `level.savedataRoundThreshold = 0`, and `level.secondsAutosaveThreshold = 5`.
 3. Calls `savedataInitializeSession()` once to decide whether this session should load old data.
 4. Starts one level-level connection listener and one level-level game-over cleanup listener.
 
-`level.save_load_file` selects the persistence mode: `1` enables the existing file-backed save/load flow and its cleanup; `0` disables all save-file reads, writes, and deletion, using only in-memory snapshots. Keep the default at `1` to preserve current file behavior. Memory-only mode starts with an empty cache and does not import old disk saves.
+`level.save_load_file` selects the persistence mode: `1` enables the file-backed save/load flow and its cleanup; `0` disables save-file reads, writes, and deletion, using only in-memory snapshots. The checked-in value is currently `0` (memory only). Memory-only mode starts with an empty cache and does not import old disk saves.
 
 `level.save_load_telemetry` controls savedata diagnostic output: `1` enables the gated `LogPrint` telemetry and `0` disables it. It is currently enabled in `main.gsc`. The helper logs capture-time perk checks and weapon classifications, serialized snapshots and parsed loads, each restore request, perk give results, and weapon/equipment inventory and ammo checks. Search `games_mp.log` for `Savedata telemetry:`. The setting is initialized when the map reaches `begin_spawning`; change it in `main.gsc` before starting a match.
 
 `savedataInitializeSession()` clears the tracked save-path array and in-memory snapshot cache, then resets the session flags. It uses `level.round_number` when defined and otherwise treats the round as 1. If the starting round is less than the threshold, it sets `level.savedataSkipLoadThisSession = true`; otherwise loading remains enabled.
 
-**Important current configuration:** the checked-in threshold is **0**, not 10. The authoritative assignment is in `main.gsc`. Change it there if the intended policy changes; fresh-session load behavior and automatic-save eligibility depend on it, and file cleanup applies only in file mode.
+**Important current configuration:** the checked-in round threshold is **0**, and the per-player autosave interval is **5 seconds**. The authoritative assignments are in `main.gsc`. Change them there if the intended policy changes; fresh-session load behavior and automatic-save eligibility depend on the round threshold, and file cleanup applies only in file mode.
 
 `level.savedataStartupCleanupComplete` is currently set to `true` immediately during session initialization. There is no asynchronous startup-cleanup worker. The flag remains as a gate used by manual and automatic save paths.
 
@@ -65,8 +65,9 @@ The loader:
 3. Otherwise, gets the current map from `GetDvar("mapname")` and checks `level.savedataCache[map_name][player_name]`.
 4. If a valid cache entry exists, it uses that snapshot. On a cache miss, file mode requires file I/O, reads the `LP` header, checks the saved player name, and parses the file. Memory-only mode never consults the filesystem; if the cache misses, it completes loading without restoring saved data.
 5. Rejects incomplete data or snapshots whose stored map differs from the current map.
-6. Stores a validated disk snapshot in the in-memory cache, then applies position and angles, statistics, weapons, and perks.
-7. Removes the disk file after successful application when the snapshot came from disk. A cache hit is not removed and marks loading complete.
+6. Stores a validated disk snapshot in the in-memory cache, then applies position and angles and restores statistics, perks, weapons, and ammunition.
+7. Restores Moon equipment after the primary and third-weapon restore sequence when the snapshot has an `LM` record.
+8. Removes the disk file after successful application when the snapshot came from disk. A cache hit is not removed and marks loading complete.
 
 In file mode, the disk file is consumed after a successful disk load, but the validated in-memory snapshot remains available for reconnects during the current level session unless the session is marked as a new game below the threshold. A player- or map-mismatched save is left untouched and is not applied. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player. Older saves without a map field are rejected rather than loaded. The cache is initialized with the save system and is not durable across a server/process restart or a script-level reset. When a new session starts below the threshold, file mode skips all loading for that session; memory-only mode can restore cache entries created later in that same session.
 
@@ -92,11 +93,11 @@ Only then does it call `savedataSavePlayer(player, false)`. Immediately before t
 
 ### File handling and failure behavior
 
-In file mode, `savedataSavePlayer()` requires file I/O to be enabled and a valid player entity. It opens `<playername>.txt` in `"write"` mode, writes all three rows, and closes the handle. Each failed row write closes the handle and returns failure; a failed open is reported and does not masquerade as success. After a successful write, the script reads and validates the saved rows through the existing loader and updates `level.savedataCache[map_name][player_name]`. If the file write succeeds but the cache refresh fails, the disk save remains valid and a diagnostic is printed.
+In file mode, `savedataSavePlayer()` requires file I/O to be enabled and a valid player entity. It opens `<playername>.txt` in `"write"` mode, writes the `LP`, `LPe`, `LW`, and `LM` rows, and closes the handle. Each failed row write closes the handle and returns failure; a failed open is reported and does not masquerade as success. After a successful write, the script reads and validates the saved rows through the existing loader and updates `level.savedataCache[map_name][player_name]`. If the file write succeeds but the cache refresh fails, the disk save remains valid and a diagnostic is printed.
 
 In memory-only mode, `savedataSavePlayer()` captures stats, position, perks, weapons, ammo, and map directly from the player, then stores the structured snapshot without opening a file. The same manual command and periodic save interval are used in both modes.
 
-The cache stores the parsed snapshot rather than a serialized text blob. Its entry includes the player name, map name, and parsed data. The map and player are both checked on cache lookup. Manual and periodic saves refresh the cache; a disk-loaded snapshot is cached before the file is consumed. Each successful cache write logs the player name and the equivalent `LP`, `LPe`, and `LW` rows to `games_mp.log`. The cache is deliberately cleared at session initialization and game-over cleanup. It adds no threads and is not a substitute for the disk save: data not yet captured by a successful save can be up to one autosave interval out of date.
+The cache stores the parsed snapshot rather than a serialized text blob. Its entry includes the player name, map name, and parsed data. The map and player are both checked on cache lookup. Manual and periodic saves refresh the cache; a disk-loaded snapshot is cached before the file is consumed. Each successful cache write logs the player name and equivalent `LP`, `LPe`, `LW`, and `LM` rows to `games_mp.log`. The cache is deliberately cleared at session initialization and game-over cleanup. It adds no threads and is not a substitute for the disk save: data not yet captured by a successful save can be up to one autosave interval out of date.
 
 The storage API uses paths relative to Plutonium's script-data area. A save is named after the player's resolved name, so changing a player name can make the old file inaccessible under the new name. The GUID fallback is only used when the player name is unavailable.
 
@@ -113,7 +114,7 @@ This validation is intended to avoid deleting unrelated `.txt` files. The file-l
 
 ## Save-file schema
 
-Each file contains three pipe-delimited rows. Do not change their order, field count, markers, or meanings without updating the writer, parser, cleanup validation, and any scripts that consume the data.
+New files write four pipe-delimited rows. `LP`, `LPe`, and `LW` remain required; `LM` is the map-equipment row and may be absent in older saves. Do not change field counts, markers, or meanings without updating the writer, parser, cleanup validation, and any scripts that consume the data.
 
 ### `LP` — player state and statistics
 
@@ -129,20 +130,29 @@ The parser reads the first 11 fields as before and the active save loader requir
 LPe|player_name|perk_1|perk_2|perk_3|perk_4
 ```
 
-The parser requires at least 6 tokens. The writer checks a fixed perk list, including the DLC's `specialty_flakjacket` (PhD Flopper), `specialty_bulletaccuracy` (Deadshot Daiquiri), and `specialty_longersprint` (Stamin-Up), and stores at most four.
-These three map perks are prioritized before the standard T5 perks.
+The parser requires at least 6 tokens. The writer checks a fixed list and stores at most four perks, using `HasPerk` IDs rather than bottle weapon names or HUD shader names. The current list/order is `specialty_flakjacket` (PhD Flopper), `specialty_deadshot` (Deadshot Daiquiri), `specialty_longersprint` (Stamin-Up), `specialty_armorvest` (Juggernog), `specialty_fastreload` (Speed Cola), `specialty_rof` (Double Tap), `specialty_quickrevive` (Quick Revive), and `specialty_additionalprimaryweapon` (Mule Kick). The first three are checked before the remaining standard perks; if more than four are held, only the first four found in this order fit in the row. Bottle weapon IDs such as `zombie_perk_bottle_deadshot` are consumables and are not saved as perks.
 
 ### `LW` — weapon inventory and ammunition
 
 ```text
-LW|player_name|primary_1|primary_2|lethal|tactical|claymore|melee|clip_1|stock_1|clip_2|stock_2|monkey_clip|primary_3|clip_3|stock_3
+LW|player_name|primary_1|primary_2|lethal|special_grenade|mine|melee|clip_1|stock_1|clip_2|stock_2|special_grenade_clip|primary_3|clip_3|stock_3
 ```
 
-The writer stores up to three primary firearms and their normal clip/reserve counts. It does not save or restore ammunition for alternate/attachment weapons. The known M16 launcher pair is handled directionally: `m16_gl_upgraded_zm` is the primary firearm, while `gl_m16_upgraded_zm` does not consume a primary slot. `spikemore_zm` is stored as mine equipment, and `sticky_grenade_zm` as a lethal grenade, so neither consumes a primary slot. Spikemore is restored with its default maximum ammo. Transient melee states (`zombie_bowie_flourish` and `zombie_knuckle_crack`) are also excluded.
+The writer stores up to three primary firearms and their normal clip/reserve counts. It does not save or restore ammunition for alternate/attachment weapons. The known M16 launcher pair is handled directionally: `m16_gl_upgraded_zm` is the primary firearm, while `gl_m16_upgraded_zm` does not consume a primary slot. The special-grenade slot accepts `zombie_cymbal_monkey`, `zombie_black_hole_bomb`, `zombie_nesting_dolls`, and `zombie_quantum_bomb`; it stores the selected ID and its clip count in the existing `special_grenade` and `special_grenade_clip` positions. Restoration dynamically resolves the map setup functions `player_give_cymbal_monkey`, `player_give_black_hole_bomb`, `player_give_nesting_dolls`, or `player_give_quantum_bomb` from their corresponding `_zombiemode_weap_*` scripts, calls the function only if it resolves, then reapplies the saved clip. Do not replace these setup functions with plain `GiveWeapon`: they may initialize map-specific equipment behavior.
 
-The current row has 16 tokens. The parser continues to accept the prior 19-token and 22-token experimental layouts; only normal firearm ammunition is restored from them. A saved third weapon is restored from inventory data even if `specialty_additionalprimaryweapon` was not restored. Loading is sequential: perks are restored first, followed by a two-second delay, then the first two firearms and the saved third firearm. `savedataLoadComplete` remains false until this sequence finishes. Some equipment values are reconstructed with fixed game logic rather than saved as independent state: frag grenades are restored with two, while sticky grenades and Spikemore are restored with their maximum ammo.
+`spikemore_zm` and `claymore_zm` are stored as mine equipment, and `sticky_grenade_zm` as a lethal grenade, so they do not consume primary slots. Spikemore is restored with `GiveWeapon`, action slot 4, and maximum ammo; standard claymores use `claymore_setup()`. When both `frag_grenade_zm` and `sticky_grenade_zm` are present at capture time, sticky takes priority. Restoring sticky gives its maximum ammo, removes the normal frag, and starts a bounded 20-second check (every 0.25 seconds) to remove a frag re-added by map initialization while sticky remains held. Transient melee states (`zombie_bowie_flourish` and `zombie_knuckle_crack`) are also excluded.
 
-To trace restoration in `games_mp.log`, search for `Savedata LW parsed`, `Savedata capture excluded attached weapon`, `Savedata restore begin`, and `Savedata third weapon result`. The inventory stage lines show whether the third firearm remains after the next capture; the third-weapon result reports presence and observed clip/reserve ammo.
+The current row has 16 tokens. The parser continues to accept the prior 19-token and 22-token experimental layouts; only normal firearm ammunition is restored from them. A saved third weapon is restored from inventory data even if `specialty_additionalprimaryweapon` was not restored. Loading is sequential: perks are restored first, followed by a two-second delay, then the first two firearms, lethal/special grenade and mine equipment, the saved third firearm, and finally optional Moon equipment. `savedataLoadComplete` remains false until this sequence finishes. Some equipment values are reconstructed with fixed game logic rather than saved as independent state: frag grenades are restored with two, while sticky grenades and Spikemore are restored with their maximum ammo.
+
+### `LM` — map-specific optional equipment
+
+```text
+LM|player_name|map_name|equipment
+```
+
+`LM` stores the optional Moon equipment value `equip_gasmask_zm`, `equip_hacker_zm`, or `none`. The writer emits the row on every map, with `none` outside Moon; an item is captured only on `zombie_moon`. If both items are in the inventory, Hacker takes priority. P.E.S. and Hacker are excluded from `LW` primary weapon classification. The loader accepts saves without an `LM` row for backward compatibility; in that case, Moon equipment restoration is skipped and the map-provided item is left alone. When an `LM` row is present on Moon, restore removes both possible items and gives only the saved one with `GiveWeapon` and action slot 1. `none` removes both without giving either. The `LM` parser validates the equipment ID and map name.
+
+To trace restoration in `games_mp.log`, search for `Savedata telemetry: capture classified`, `Savedata telemetry: capture Moon equipment`, `Savedata telemetry: restore begin`, `Savedata telemetry: weapon status`, `Savedata telemetry: Moon equipment`, and `Savedata telemetry: third weapon result`. Inventory stage lines show whether weapons and equipment are present after restore; special grenade status includes the observed clip count.
 
 ## Thread and performance design
 
@@ -172,12 +182,15 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 1. Start below the configured threshold with a matching `<playername>.txt` present. Verify that loading is skipped and `LogPrint` reports the exact-file cleanup attempt.
 2. Confirm that the player is not released from the spawn freeze until loading is complete and the two-second post-load delay has passed.
 3. At or above the threshold, load a valid file and verify score/statistics, position, perks, weapons, and ammunition. Confirm the file is removed after a successful load.
-4. After load completion, invoke `save_game`; verify the file contains valid `LP`, `LPe`, and `LW` rows and that each handle is closed.
-5. Wait across at least one 10-second interval below and above the threshold to verify automatic-save gating.
+4. After load completion, invoke `save_game`; in file mode, verify the file contains valid `LP`, `LPe`, `LW`, and `LM` rows and that each handle is closed.
+5. Wait across at least one 5-second interval below and above the threshold to verify automatic-save gating.
 6. Save on one map, then start another map with loading enabled. Verify that the saved map is reported as a mismatch, no player state is applied, and the mismatched file is not removed by the loader.
 7. End a match through both normal end-game and intermission paths. Verify that the cleanup logs its work and removes only validated player save files.
 8. Load a valid disk save, confirm the file is consumed, then reconnect during the same session and verify the snapshot is restored from memory.
-9. Save again and confirm both manual and periodic saves refresh the memory snapshot.
+9. Save again and confirm both manual and periodic saves refresh the memory snapshot, including the optional `LM` value.
 10. Restart the server or map and verify memory-only mode has no old snapshot, while file mode can fall back to a valid disk save.
 11. Repeat on each target map before describing it as tested.
+12. On Moon, save once with the P.E.S. and once with the Hacker; verify the `LM` value, that only the saved item is restored, and that older saves without `LM` retain the map-provided equipment.
+13. On maps with each supported special grenade, verify its ID and clip are written in `LW`, then verify the matching map `player_give_*` function restores it and its saved clip.
+14. On a map with Semtex, verify sticky wins capture when normal frags are also in the inventory and that delayed map initialization does not leave both grenade types equipped.
 

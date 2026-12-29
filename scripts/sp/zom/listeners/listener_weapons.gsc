@@ -251,14 +251,32 @@ savedata_give_weapons( lista_armas )
         self savedata_log_weapon_status("after_lethal_give", granada_letal);
     }
 
-    // Monos
-    if( granada_tactica == "zombie_cymbal_monkey" )
+    // Granadas especiales del mapa
+    if (granada_tactica == "zombie_cymbal_monkey"
+        || granada_tactica == "zombie_black_hole_bomb"
+        || granada_tactica == "zombie_nesting_dolls"
+        || granada_tactica == "zombie_quantum_bomb")
     {
         self savedata_log_weapon_status("before_tactical_give", granada_tactica);
-        self maps\_zombiemode_weap_cymbal_monkey::player_give_cymbal_monkey();
-        if( IsDefined(ammo_monos) && int(ammo_monos) >= 0 )
-        {
-            self SetWeaponAmmoClip( "zombie_cymbal_monkey", int(ammo_monos) );
+
+        give_func = undefined;
+        
+        if ( granada_tactica == "zombie_cymbal_monkey" )
+            give_func = getFunction( "maps/_zombiemode_weap_cymbal_monkey", "player_give_cymbal_monkey" );
+        else if ( granada_tactica == "zombie_black_hole_bomb" )
+            give_func = getFunction( "maps/_zombiemode_weap_black_hole_bomb", "player_give_black_hole_bomb" );
+        else if ( granada_tactica == "zombie_nesting_dolls" )
+            give_func = getFunction( "maps/_zombiemode_weap_nesting_dolls", "player_give_nesting_dolls" );
+        else if ( granada_tactica == "zombie_quantum_bomb" )
+            give_func = getFunction( "maps/_zombiemode_weap_quantum_bomb", "player_give_quantum_bomb" );
+
+        if ( IsDefined( give_func ) ){
+            self [[ give_func ]]();
+            
+            if( IsDefined(ammo_monos) && int(ammo_monos) >= 0 )
+            {
+                self SetWeaponAmmoClip( granada_tactica, int( ammo_monos ) );
+            }
         }
         self savedata_log_weapon_status("after_tactical_give", granada_tactica);
     }
