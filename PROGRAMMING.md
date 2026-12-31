@@ -9,7 +9,7 @@ All runtime GSC code is under `scripts\sp\zom\`.
 | File | Responsibility |
 | --- | --- |
 | `main.gsc` | Entry point, save-mode configuration, round threshold, connection listener, and spawn gating. |
-| `listeners\save_listener.gsc` | Per-player save/load lifecycle, periodic and manual saves, downed/death snapshot cleanup, startup cleanup, and game-over cleanup. |
+| `listeners\save_listener.gsc` | Per-player save/load lifecycle, periodic and manual saves, temporary power-up guards, downed/death snapshot cleanup, startup cleanup, and game-over cleanup. |
 | `save_game.gsc` | Captures player state for memory snapshots and serializes statistics, perks, weapons, and map equipment into the open save file. |
 | `load_data_files.gsc` | Reads the active per-player save file and parses its `LP`, `LPe`, `LW`, and optional `LM` rows. |
 | `file_reader.gsc` | Shared parsers and older file/cache helper routines. The active per-player loader calls its line parsers. |
@@ -72,7 +72,7 @@ The loader:
 
 In file mode, the disk file is consumed after a successful disk load, but the validated in-memory snapshot remains available for reconnects during the current level session unless the session is marked as a new game below the threshold. A player- or map-mismatched save is left untouched and is not applied. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player. Older saves without a map field are rejected rather than loaded. The cache is initialized with the save system and is not durable across a server/process restart or a script-level reset. When a new session starts below the threshold, file mode skips all loading for that session; memory-only mode can restore cache entries created later in that same session.
 
-The function name `load_data_files` is historical. The implementation is a generic parser, but Kino and Verrückt are the primary maps tested so far. Do not infer full cross-map compatibility from the function name or its current behavior.
+The function name `load_data_files` is historical. The implementation is a generic parser, but Kino, Verrückt, and Moon are the primary maps tested so far. Do not infer full cross-map compatibility from the function name or its current behavior.
 
 ## Saving behavior
 
@@ -89,9 +89,17 @@ Manual saves are **not gated by the round threshold**. This differs from automat
 - The player's load has completed.
 - The session startup-cleanup flag is true.
 - The player is neither downed nor in the final-death state.
+- The player is not holding an active Death Machine power-up (`savedataIsUsingDeathMachine()`).
 - `level.round_number` is defined and at least `level.savedataRoundThreshold`.
 
-Only then does it call `savedataSavePlayer(player, false)`. `savedataSavePlayer()` repeats the downed/dead guard so manual saves and saves racing with a state change are rejected too. While downed, no new periodic/manual snapshot is captured until revival or respawn. `savedataWatchPlayerDowned()` uses the `player_downed` and `player_revived` notifications; it also clears the downed flag on the next `spawned_player`.
+Only then does it call `savedataSavePlayer(player, false)`. `savedataSavePlayer()` repeats the downed/dead and Death Machine guards so manual saves and saves racing with a state change are rejected too. While downed, no new periodic/manual snapshot is captured until revival or respawn. `savedataWatchPlayerDowned()` uses the `player_downed` and `player_revived` notifications; it also clears the downed flag on the next `spawned_player`.
+
+### Temporary power-up weapons (Death Machine & Call of the Dead Wunderwaffe)
+
+Temporary power-up weapons replace or hide the player's normal firearm inventory while active. To prevent saving temporary weapons or overwriting valid loadouts with empty slots, `listeners\save_listener.gsc` handles two cases without adding extra threads:
+
+- **Death Machine (`savedataIsUsingDeathMachine`):** Checks whether the player holds `minigun_zm` or has `player.zombie_vars["zombie_powerup_minigun_on"]` enabled. While active, both periodic autosaves and manual `save_game` commands are skipped, leaving the last valid snapshot untouched until the power-up expires.
+- **Call of the Dead Wunderwaffe (`savedataIsUsingCotdWunderwaffe` -> `savedataSavePlayerPreservingWeapons`):** On `zombie_coast`, defeating George Romero grants a `tesla_gun_zm` power-up with no fixed timer (it lasts until ammo is depleted). Because players can carry it across multiple rounds, `savedataIsUsingDeathMachine()` explicitly excludes this case so saving is not paused. Instead, `savedataSavePlayer()` routes to `savedataSavePlayerPreservingWeapons()`, which captures live statistics, perks, position/angles, and map equipment while preserving `prev_snapshot[2]` (the weapon array from the last valid snapshot) in both memory and disk modes. If no prior snapshot exists yet, the partial save is skipped to avoid writing empty weapon slots.
 
 ### Downed and final-death snapshot cleanup
 
@@ -215,3 +223,5 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 15. On a map with Semtex, verify sticky wins capture when normal frags are also in the inventory and that delayed map initialization does not leave both grenade types equipped.
 16. Wait for an autosave with perks and Mule Kick (3 weapons), then go down and disconnect. Verify that on rejoin, perks and the 3rd weapon are cleared, the first 2 weapons and equipment restore without triggering anti-cheat, and the `downs` counter incremented by 1.
 17. Die fully and verify perks/weapons and position/angles are cleared from the current-map cache and, in file mode, from the owned save file. Confirm statistics (including `downs`, without double-counting) still load, the game chooses the respawn position, and default perks/weapons are not disturbed by empty restore calls.
+18. Pick up a Death Machine power-up and verify that both periodic and manual (`save_game`) saves are skipped until it expires, leaving the previous weapon snapshot intact.
+19. On Call of the Dead (`zombie_coast`), pick up George Romero's Wunderwaffe power-up after an initial snapshot exists. Verify that periodic and manual saves continue updating score, stats, perks, and position while preserving the previous weapons (`LW`), and that reconnecting restores the prior weapons rather than `tesla_gun_zm`.
