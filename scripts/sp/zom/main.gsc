@@ -105,6 +105,6 @@ onPlayerSpawned()
     self EnableWeapons();
     self FreezeControls(false);
 
-    self iPrintLn("^3T5_Rejoin_Sync ^2"+"1.0.08"+"^3 loaded");
+    self iPrintLn("^3T5_Rejoin_Sync ^2"+"1.1.00"+"^3 loaded");
 
 }

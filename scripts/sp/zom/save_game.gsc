@@ -142,7 +142,9 @@ savedata_capture_weapons(p)
             savedata_telemetry("capture classified player=" + player_name
                 + " weapon=" + current_weapon + " slot=mine");
         }
-        else if (current_weapon == "bowie_knife_zm" || current_weapon == "knife_zm")
+        else if (current_weapon == "bowie_knife_zm"
+         || current_weapon == "knife_zm"
+         || current_weapon == "sickle_knife_zm")
         {
             weapons[5] = current_weapon;
             savedata_telemetry("capture classified player=" + player_name
@@ -156,6 +158,7 @@ savedata_capture_weapons(p)
             continue;
         }
         else if (current_weapon == "zombie_bowie_flourish"
+            || current_weapon == "zombie_sickle_flourish"
             || current_weapon == "zombie_knuckle_crack")
         {
             savedata_telemetry("capture ignored transient melee player="
