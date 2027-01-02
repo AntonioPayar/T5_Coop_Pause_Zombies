@@ -1041,6 +1041,9 @@ savedataWatchPlayerSaveCommand()
     }
 }
 
+// ==============================================================================
+// Periodic snapshot
+// ==============================================================================
 savedataWatchPeriodicSave()
 {
     self endon("disconnect");
@@ -1054,12 +1057,23 @@ savedataWatchPeriodicSave()
             || !level.savedataStartupCleanupComplete)
             continue;
 
+        // Check if the player is Dead or Downed.
         if ((IsDefined(self.savedataIsDowned) && self.savedataIsDowned)
             || (IsDefined(self.savedataIsDead) && self.savedataIsDead))
         {
             scripts\sp\zom\save_game::savedata_telemetry(
                 "autosave skipped player=" + self.savedataPlayerName
                 + " reason=downed_or_dead"
+            );
+            continue;
+        }
+
+        // Check if the player has the Death Machine.
+        if (savedataIsUsingDeathMachine(self))
+        {
+            scripts\sp\zom\save_game::savedata_telemetry(
+                "autosave skipped player=" + self.savedataPlayerName
+                + " reason=death_machine_active"
             );
             continue;
         }
@@ -1078,6 +1092,9 @@ savedataWatchPeriodicSave()
     }
 }
 
+// ==============================================================================
+// Manual snapshot with command
+// ==============================================================================
 savedataSavePlayer(player, announce)
 {
     if (!level.savedataStartupCleanupComplete)
@@ -1092,6 +1109,7 @@ savedataSavePlayer(player, announce)
         return false;
     }
 
+    // Check if the player is Dead or Downed.
     if ((IsDefined(player.savedataIsDowned) && player.savedataIsDowned)
         || (IsDefined(player.savedataIsDead) && player.savedataIsDead))
     {
@@ -1104,11 +1122,29 @@ savedataSavePlayer(player, announce)
         return false;
     }
 
+    // Check if the player has the Death Machine.
+    if (savedataIsUsingDeathMachine(player))
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "save skipped player=" + player.savedataPlayerName
+            + " reason=death_machine_active"
+        );
+        if (announce)
+            player iPrintLn("^1Save skipped while Death Machine is active.");
+        return false;
+    }
+
     player_name = player.savedataPlayerName;
     if (!IsDefined(player_name) || player_name == "")
         player_name = player.playername;
     if (!IsDefined(player_name) || player_name == "")
         player_name = "" + player GetGuid();
+    
+    // Preserve previous weapons while holding Call of the Dead's Wunderwaffe power-up
+    if (savedataIsUsingCotdWunderwaffe(player))
+        return savedataSavePlayerPreservingWeapons(
+            player, player_name, announce, "cotd_wunderwaffe_active"
+        );
 
     if (level.save_load_file == 0)
     {
@@ -1196,5 +1232,103 @@ savedataSavePlayer(player, announce)
         Print("Savedata written to scriptdata/" + path);
         player iPrintLn("^2Savedata written for ^3" + player_name);
     }
+    return true;
+}
+
+// ==============================================================================
+// TEMPORARY POWER-UP WEAPON DETECTION
+// ==============================================================================
+savedataIsUsingCotdWunderwaffe(player)
+{
+    if (!IsDefined(player))
+        return false;
+
+    map_name = GetDvar("mapname");
+    if (!IsDefined(map_name) || map_name != "zombie_coast")
+        return false;
+
+    if (player HasWeapon("tesla_gun_zm") || player GetCurrentWeapon() == "tesla_gun_zm")
+        return true;
+
+    return false;
+}
+
+savedataIsUsingDeathMachine(player)
+{
+    if (!IsDefined(player))
+        return false;
+
+    // Exclude Call of the Dead's Wunderwaffe power-up so it can use partial saves
+    if (savedataIsUsingCotdWunderwaffe(player))
+        return false;
+
+    if (player HasWeapon("minigun_zm") || player GetCurrentWeapon() == "minigun_zm")
+        return true;
+
+    if (IsDefined(player.zombie_vars)
+        && IsDefined(player.zombie_vars["zombie_powerup_minigun_on"])
+        && player.zombie_vars["zombie_powerup_minigun_on"])
+        return true;
+
+    return false;
+}
+
+// ==============================================================================
+// PARTIAL SNAPSHOT SAVE (PRESERVING PREVIOUS WEAPONS)
+// ==============================================================================
+savedataSavePlayerPreservingWeapons(player, player_name, announce, reason)
+{
+    current_map_name = GetDvar("mapname");
+    if (!IsDefined(current_map_name) || current_map_name == "")
+        return false;
+
+    prev_snapshot = savedataGetMemorySnapshot(current_map_name, player_name);
+
+    // Require a valid prior snapshot so weapons are never overwritten with empty slots
+    if (!IsDefined(prev_snapshot) || prev_snapshot.size < 5)
+    {
+        scripts\sp\zom\save_game::savedata_telemetry(
+            "partial save skipped player=" + player_name
+            + " reason=" + reason + "_no_prev_weapons"
+        );
+        if (announce)
+            player iPrintLn("^1Save skipped: no previous weapon snapshot available.");
+        return false;
+    }
+
+    savedata = scripts\sp\zom\save_game::savedata_capture_snapshot(player);
+    if (!IsDefined(savedata) || savedata.size < 5 || savedata[4] != current_map_name)
+    {
+        Print("Savedata: could not capture a valid partial snapshot.");
+        return false;
+    }
+
+    // Retain live stats, perks, transform, and map equipment while preserving prior weapons
+    savedata[2] = prev_snapshot[2];
+
+    if (!savedataStoreMemorySnapshot(current_map_name, player_name, savedata))
+        return false;
+
+    if (level.save_load_file != 0)
+    {
+        if (GetDvarInt("scr_allowFileIo") != 1)
+        {
+            Print("Savedata: scr_allowFileIo is disabled; partial snapshot was not written to disk.");
+            return false;
+        }
+
+        path = player_name + ".txt";
+        if (!savedataWriteSnapshotToDisk(path, player_name, savedata))
+            return false;
+    }
+
+    scripts\sp\zom\save_game::savedata_telemetry(
+        "partial save complete (weapons preserved) player=" + player_name
+        + " reason=" + reason
+    );
+
+    if (announce)
+        player iPrintLn("^2Savedata updated (previous weapons preserved) for ^3" + player_name);
+
     return true;
 }
