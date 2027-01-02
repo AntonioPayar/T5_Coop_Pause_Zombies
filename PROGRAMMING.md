@@ -9,7 +9,7 @@ All runtime GSC code is under `scripts\sp\zom\`.
 | File | Responsibility |
 | --- | --- |
 | `main.gsc` | Entry point, save-mode configuration, round threshold, connection listener, and spawn gating. |
-| `listeners\save_listener.gsc` | Per-player save/load lifecycle, periodic and manual saves, downed/death snapshot cleanup, startup cleanup, and game-over cleanup. |
+| `listeners\save_listener.gsc` | Per-player save/load lifecycle, periodic and manual saves, temporary power-up guards, downed/death snapshot cleanup, startup cleanup, and game-over cleanup. |
 | `save_game.gsc` | Captures player state for memory snapshots and serializes statistics, perks, weapons, and map equipment into the open save file. |
 | `load_data_files.gsc` | Reads the active per-player save file and parses its `LP`, `LPe`, `LW`, and optional `LM` rows. |
 | `file_reader.gsc` | Shared parsers and older file/cache helper routines. The active per-player loader calls its line parsers. |
@@ -72,7 +72,7 @@ The loader:
 
 In file mode, the disk file is consumed after a successful disk load, but the validated in-memory snapshot remains available for reconnects during the current level session unless the session is marked as a new game below the threshold. A player- or map-mismatched save is left untouched and is not applied. A missing, unreadable, or invalid save does not prevent load completion; the spawn gate can then release the player. Older saves without a map field are rejected rather than loaded. The cache is initialized with the save system and is not durable across a server/process restart or a script-level reset. When a new session starts below the threshold, file mode skips all loading for that session; memory-only mode can restore cache entries created later in that same session.
 
-The function name `load_data_files` is historical. The implementation is a generic parser, but Kino and Verrückt are the primary maps tested so far. Do not infer full cross-map compatibility from the function name or its current behavior.
+The function name `load_data_files` is historical. The implementation is a generic parser, but Kino, Verrückt, and Moon are the primary maps tested so far. Do not infer full cross-map compatibility from the function name or its current behavior.
 
 ## Saving behavior
 
@@ -89,9 +89,17 @@ Manual saves are **not gated by the round threshold**. This differs from automat
 - The player's load has completed.
 - The session startup-cleanup flag is true.
 - The player is neither downed nor in the final-death state.
+- The player is not holding an active Death Machine power-up (`savedataIsUsingDeathMachine()`).
 - `level.round_number` is defined and at least `level.savedataRoundThreshold`.
 
-Only then does it call `savedataSavePlayer(player, false)`. `savedataSavePlayer()` repeats the downed/dead guard so manual saves and saves racing with a state change are rejected too. While downed, no new periodic/manual snapshot is captured until revival or respawn. `savedataWatchPlayerDowned()` uses the `player_downed` and `player_revived` notifications; it also clears the downed flag on the next `spawned_player`.
+Only then does it call `savedataSavePlayer(player, false)`. `savedataSavePlayer()` repeats the downed/dead and Death Machine guards so manual saves and saves racing with a state change are rejected too. While downed, no new periodic/manual snapshot is captured until revival or respawn. `savedataWatchPlayerDowned()` uses the `player_downed` and `player_revived` notifications; it also clears the downed flag on the next `spawned_player`.
+
+### Temporary power-up weapons (Death Machine & Call of the Dead Wunderwaffe)
+
+Temporary power-up weapons replace or hide the player's normal firearm inventory while active. To prevent saving temporary weapons or overwriting valid loadouts with empty slots, `listeners\save_listener.gsc` handles two cases without adding extra threads:
+
+- **Death Machine (`savedataIsUsingDeathMachine`):** Checks whether the player holds `minigun_zm` or has `player.zombie_vars["zombie_powerup_minigun_on"]` enabled. While active, both periodic autosaves and manual `save_game` commands are skipped, leaving the last valid snapshot untouched until the power-up expires.
+- **Call of the Dead Wunderwaffe (`savedataIsUsingCotdWunderwaffe` -> `savedataSavePlayerPreservingWeapons`):** On `zombie_coast`, defeating George Romero grants a `tesla_gun_zm` power-up with no fixed timer (it lasts until ammo is depleted). Because players can carry it across multiple rounds, `savedataIsUsingDeathMachine()` explicitly excludes this case so saving is not paused. Instead, `savedataSavePlayer()` routes to `savedataSavePlayerPreservingWeapons()`, which captures live statistics, perks, position/angles, and map equipment while preserving `prev_snapshot[2]` (the weapon array from the last valid snapshot) in both memory and disk modes. If no prior snapshot exists yet, the partial save is skipped to avoid writing empty weapon slots.
 
 ### Downed and final-death snapshot cleanup
 
@@ -158,13 +166,15 @@ LW|player_name|primary_1|primary_2|lethal|special_grenade|mine|melee|clip_1|stoc
 
 The writer stores up to three primary firearms and their normal clip/reserve counts. It does not save or restore ammunition for alternate/attachment weapons. The known M16 launcher pair is handled directionally: `m16_gl_upgraded_zm` is the primary firearm, while `gl_m16_upgraded_zm` does not consume a primary slot. The special-grenade slot accepts `zombie_cymbal_monkey`, `zombie_black_hole_bomb`, `zombie_nesting_dolls`, and `zombie_quantum_bomb`; it stores the selected ID and its clip count in the existing `special_grenade` and `special_grenade_clip` positions. Restoration dynamically resolves the map setup functions `player_give_cymbal_monkey`, `player_give_black_hole_bomb`, `player_give_nesting_dolls`, or `player_give_quantum_bomb` from their corresponding `_zombiemode_weap_*` scripts, calls the function only if it resolves, then reapplies the saved clip. Do not replace these setup functions with plain `GiveWeapon`: they initialize map-specific equipment behavior.
 
-`frag_grenade_zm`, `sticky_grenade_zm`, and `stielhandgranate` (WaW classic maps) are stored as lethal grenades so they do not consume primary weapon slots. `claymore_zm`, `spikemore_zm`, and `mine_bouncing_betty` are stored as mine equipment:
-- Standard claymores use `claymore_setup()`.
-- Spikemore is restored with `GiveWeapon`, action slot 4, and maximum ammo.
-- Bouncing Betties (`mine_bouncing_betty`) dynamically resolve `bouncing_betty_setup` (or `give_betty`) from `maps/_zombiemode_betty` via `getFunction()` so proximity detonation and round-start refills work properly, falling back to `GiveWeapon`, action slot 4, and `GiveMaxAmmo` if unavailable.
-- When both `frag_grenade_zm` and `sticky_grenade_zm` are present at capture time, sticky takes priority. Restoring sticky gives its maximum ammo, removes the normal frag, and starts a bounded 20-second check (every 0.25 seconds) to remove a frag re-added by map initialization while sticky remains held. Transient melee states (`zombie_bowie_flourish` and `zombie_knuckle_crack`) are also excluded.
+`frag_grenade_zm`, `sticky_grenade_zm`, and `stielhandgranate` (WaW classic maps) are stored as lethal grenades so they do not consume primary weapon slots. `claymore_zm`, `spikemore_zm`, and `mine_bouncing_betty` are stored as mine equipment. `bowie_knife_zm` and `sickle_knife_zm` (Call of the Dead) are stored in the `melee` slot:
+- **Melee weapons (`bowie_knife_zm`, `sickle_knife_zm`, fallback `knife_zm`):** During `savedata_give_weapons()`, if the saved melee slot is `"none"` or empty, it falls back to `knife_zm`. Both `GiveWeapon()` and `set_player_melee_weapon()` are called so upgraded melee weapons register properly as the active melee weapon after `TakeAllWeapons()`. Transient melee animation states (`zombie_bowie_flourish`, `zombie_sickle_flourish`, and `zombie_knuckle_crack`) are excluded during capture.
+- **Lethal grenades (`frag_grenade_zm`, `sticky_grenade_zm`, `stielhandgranate`):** Restoration removes any different lethal grenade currently registered via `get_player_lethal_grenade()` and calls `set_player_lethal_grenade()` before `GiveWeapon()`. Updating the native lethal registration ensures round-start grenade refills only replenish the saved lethal type (preventing Semtex players from receiving both `sticky_grenade_zm` and `frag_grenade_zm` on round change). When both `frag_grenade_zm` and `sticky_grenade_zm` are present at capture time, sticky takes priority; restoring sticky gives its maximum ammo, removes `frag_grenade_zm`, and starts a bounded 20-second check (every 0.25 seconds) to remove a frag re-added by map initialization while sticky remains held.
+- **Mines (`claymore_zm`, `spikemore_zm`, `mine_bouncing_betty`):**
+  - Standard claymores use `claymore_setup()`.
+  - Spikemore is restored with `GiveWeapon`, action slot 4, and maximum ammo.
+  - Bouncing Betties (`mine_bouncing_betty`) dynamically resolve `bouncing_betty_setup` (or `give_betty`) from `maps/_zombiemode_betty` via `getFunction()` so proximity detonation and round-start refills work properly, falling back to `GiveWeapon`, action slot 4, and `GiveMaxAmmo` if unavailable.
 
-The current row has 16 tokens. The parser continues to accept the prior 19-token and 22-token experimental layouts; only normal firearm ammunition is restored from them. **Mule Kick guard:** `savedata_give_third_weapon()` verifies `self HasPerk("specialty_additionalprimaryweapon")` before granting a saved third primary weapon; if the perk is missing, the third weapon is skipped to prevent Black Ops 1's native anti-cheat (Samantha's laugh) from stripping the player's weapons and points. Loading is sequential: weapons/viewmodel are hidden via `DisableWeapons()`, perks are restored first, followed by a two-second delay, `EnableWeapons()` is called, then the first two firearms, lethal/special grenade and mine equipment, the saved third firearm (if Mule Kick is active), and finally optional Moon equipment. `savedataLoadComplete` remains false until this sequence finishes. Some equipment values are reconstructed with fixed game logic rather than saved as independent state: frag grenades and `stielhandgranate` are restored with two, while sticky grenades, Spikemore, and Bouncing Betties are restored with their maximum ammo.
+The current row has 16 tokens. The parser continues to accept the prior 19-token and 22-token experimental layouts; only normal firearm ammunition is restored from them. **Mule Kick guard:** `savedata_give_third_weapon()` verifies `self HasPerk("specialty_additionalprimaryweapon")` before granting a saved third primary weapon; if the perk is missing, the third weapon is skipped to prevent Black Ops 1's native anti-cheat (Samantha's laugh) from stripping the player's weapons and points. Loading is sequential: weapons/viewmodel are hidden via `DisableWeapons()`, perks are restored first, followed by a two-second delay, `EnableWeapons()` is called, then the melee weapon, the first two firearms, lethal/special grenade and mine equipment, the saved third firearm (if Mule Kick is active), and finally optional Moon equipment. `savedataLoadComplete` remains false until this sequence finishes. Some equipment values are reconstructed with fixed game logic rather than saved as independent state: frag grenades and `stielhandgranate` are restored with two, while sticky grenades, Spikemore, and Bouncing Betties are restored with their maximum ammo.
 
 ### `LM` — map-specific optional equipment
 
@@ -196,9 +206,10 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 5. **Account for name-based identity.** Save paths are derived from the player name (GUID only as a fallback). A rename means a different filename.
 6. **Keep deletion validation.** Game-over enumeration should continue validating the `LP` header and filename before deleting a candidate.
 7. **Never grant a third primary weapon without Mule Kick.** `savedata_give_third_weapon()` must keep its `specialty_additionalprimaryweapon` check to avoid triggering the game's anti-cheat.
-8. **Do not treat this as a world checkpoint.** Round number, zombie state, map state, and other world entities are not serialized.
-9. **Test map-specific restoration.** Weapon availability, perks, coordinates, and game events can differ across maps.
-10. **Update documentation with code changes.** In particular, keep the current threshold, save schema, command, file paths, and cleanup behavior accurate.
+8. **Register melee and lethal equipment natively.** Always pair `GiveWeapon()` with `set_player_melee_weapon()` for melee weapons and `set_player_lethal_grenade()` for lethal grenades so upgraded melee attacks and round-start grenade refills behave properly.
+9. **Do not treat this as a world checkpoint.** Round number, zombie state, map state, and other world entities are not serialized.
+10. **Test map-specific restoration.** Weapon availability, perks, coordinates, and game events can differ across maps.
+11. **Update documentation with code changes.** In particular, keep the current threshold, save schema, command, file paths, and cleanup behavior accurate.
 
 ## Suggested in-game verification
 
@@ -216,7 +227,10 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 12. On Moon, save once with the P.E.S. and once with the Hacker; verify the `LM` value, that only the saved item is restored via `equipment_give`, and that it functions normally in-game (oxygen/hacking).
 13. On WaW maps (e.g., Verrückt), verify `stielhandgranate` is classified as `lethal` (not `primary`), Mule Kick holds 3 primary weapons without overflow, and restored `mine_bouncing_betty` mines detonate when triggered by zombies.
 14. On maps with each supported special grenade, verify its ID and clip are written in `LW`, then verify the matching map `player_give_*` function restores it and its saved clip.
-15. On a map with Semtex, verify sticky wins capture when normal frags are also in the inventory and that delayed map initialization does not leave both grenade types equipped.
+15. On a map with Semtex, verify sticky wins capture when normal frags are also in the inventory, that delayed map initialization does not leave both grenade types equipped, and that advancing to the next round refills only `sticky_grenade_zm` (not `frag_grenade_zm`).
 16. Wait for an autosave with perks and Mule Kick (3 weapons), then go down and disconnect. Verify that on rejoin, perks and the 3rd weapon are cleared, the first 2 weapons and equipment restore without triggering anti-cheat, and the `downs` counter incremented by 1.
 17. Die fully and verify perks/weapons and position/angles are cleared from the current-map cache and, in file mode, from the owned save file. Confirm statistics (including `downs`, without double-counting) still load, the game chooses the respawn position, and default perks/weapons are not disturbed by empty restore calls.
 18. Acquire more than 4 perks (e.g., 5–8 perks via map rewards or Easter Eggs) in a specific purchase order, waiting for a save between purchases. Disconnect and rejoin (in both Solo and Co-op) and verify all 8 `LPe` slots are preserved and restored in the exact same HUD order.
+18. Pick up a Death Machine power-up and verify that both periodic and manual (`save_game`) saves are skipped until it expires, leaving the previous weapon snapshot intact.
+19. On Call of the Dead (`zombie_coast`), pick up George Romero's Wunderwaffe power-up after an initial snapshot exists. Verify that periodic and manual saves continue updating score, stats, perks, and position while preserving the previous weapons (`LW`), and that reconnecting restores the prior weapons rather than `tesla_gun_zm`.
+20. On Call of the Dead (`zombie_coast`), buy the Sickle (`sickle_knife_zm`), wait for a save, disconnect, and rejoin. Verify `sickle_knife_zm` is stored in the `melee` slot, `zombie_sickle_flourish` is excluded, and melee attacks use the Sickle after restoration.
