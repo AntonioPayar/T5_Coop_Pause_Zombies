@@ -177,7 +177,13 @@ savedata_give_weapons( lista_armas )
     );
 
     // 1. Cuchillo (Siempre primero)
-    self GiveWeapon( cuchillo_melee );
+    if (!IsDefined(cuchillo_melee) || cuchillo_melee == "none" || cuchillo_melee == "")
+        cuchillo_melee = "knife_zm";
+
+    self savedata_log_weapon_status("before_melee_give", cuchillo_melee);
+    self GiveWeapon(cuchillo_melee);
+    self set_player_melee_weapon(cuchillo_melee);
+    self savedata_log_weapon_status("after_melee_give", cuchillo_melee);
     wait 0.1;
 
     // 2. Arma 1
@@ -228,26 +234,34 @@ savedata_give_weapons( lista_armas )
 
     // --- EQUIPAMIENTO ---
     // Granadas
-    if( granada_letal != "none" )
+    if (granada_letal != "none" && granada_letal != "")
     {
         self savedata_log_weapon_status("before_lethal_give", granada_letal);
+
+        prev_lethal = self get_player_lethal_grenade();
+        if (IsDefined(prev_lethal) && prev_lethal != "" && prev_lethal != granada_letal)
+            self TakeWeapon(prev_lethal);
+
         if (granada_letal == "sticky_grenade_zm")
         {
-            self savedata_log_weapon_status("before_clear_frag_for_sticky",
-                "frag_grenade_zm");
+            self savedata_log_weapon_status("before_clear_frag_for_sticky", "frag_grenade_zm");
             self TakeWeapon("frag_grenade_zm");
-            self savedata_log_weapon_status("after_clear_frag_for_sticky",
-                "frag_grenade_zm");
+            self savedata_log_weapon_status("after_clear_frag_for_sticky", "frag_grenade_zm");
         }
 
-        self GiveWeapon( granada_letal );
+        self set_player_lethal_grenade(granada_letal);
+        self GiveWeapon(granada_letal);
+
         if (granada_letal == "sticky_grenade_zm")
         {
             self GiveMaxAmmo(granada_letal);
             self thread savedata_enforce_sticky_only();
         }
         else
-            self SetWeaponAmmoClip( granada_letal, 2 );
+        {
+            self SetWeaponAmmoClip(granada_letal, 2);
+        }
+
         self savedata_log_weapon_status("after_lethal_give", granada_letal);
     }
 

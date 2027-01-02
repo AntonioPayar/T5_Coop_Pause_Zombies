@@ -28,7 +28,7 @@ In *Call of Duty: Black Ops* (T5) Zombies, private matches allow players to leav
 **T5_Rejoin_Sync** addresses this structural limitation by implementing **per-player state snapshots** and spawn synchronization for cooperative play. It is built to:
 - Serve as a quality-of-life facilitator for cooperative **Zombie Records** attempts.
 - Recover player progress after client-side disconnects or network drops (non-host).
-- - Eliminate the need to restart a high-round session or re-acquire all weapons and perks every time a teammate leaves and rejoins.
+- Eliminate the need to restart a high-round session or re-acquire all weapons and perks every time a teammate leaves and rejoins.
 
 > [!CAUTION]
 > **DEMO Phase & Leaderboard Compliance**
@@ -49,7 +49,7 @@ The mod captures a **player-state snapshot** for every connected player at regul
 | :--- | :--- |
 | **Statistics** | Current score, lifetime (total) score, kills, downs, headshots, and revives |
 | **Transform** | World position (`origin`) and camera orientation (`view angles`) |
-| **Perks** | Up to **4** active perks |
+| **Perks** | Up to **8** active perks (preserving acquisition order, including bonus/Easter Egg perks) |
 | **Loadout** | Primary/secondary weapons, optional **3rd weapon** (Mule Kick), equipment, and ammo counts |
 | **Metadata** | Player name and active map identifier (prevents cross-map or cross-player restores) |
 
@@ -70,7 +70,7 @@ The `snapshot` is an array, not a serialized string:
 | Index | Value |
 | :---: | :--- |
 | `snapshot[0]` | Statistics array: `[total_score, score, kills, downs, headshots, revives]` |
-| `snapshot[1]` | Up to four perk names |
+| `snapshot[1]` | Up to eight perk names (stored in acquisition order) |
 | `snapshot[2]` | Internal weapon/loadout array, described below |
 | `snapshot[3]` | Optional position and orientation: `[origin, angles]`, each a three-number vector; empty when transform restoration is intentionally skipped |
 | `snapshot[4]` | Map name; checked when the snapshot is read |
@@ -93,7 +93,7 @@ The `LP`, `LPe`, and `LW` lines printed in `games_mp.log` (and used by file save
 
 ```text
 LP|player|total_score|score|kills|downs|headshots|revives|entity_number|x,y,z|pitch,yaw,roll|map_name
-LPe|player|perk_1|perk_2|perk_3|perk_4
+LPe|player|perk_1|perk_2|perk_3|perk_4|perk_5|perk_6|perk_7|perk_8
 LW|player|primary_1|primary_2|lethal|tactical|claymore|melee|clip_1|stock_1|clip_2|stock_2|monkey_clip|primary_3|clip_3|stock_3
 ```
 
@@ -251,6 +251,7 @@ Upon rejoining, Player 2 waits for the remaining zombie in the round to be elimi
   - **Anti-Cheat-Safe Downed & Death Rejoins:** Verified all disconnect/rejoin scenarios while downed or fully dead without triggering native anti-cheat penalties:
     - **Disconnecting while downed:** All perks and the 3rd weapon (Mule Kick) are immediately cleared from the saved snapshot—mirroring a normal down—and the `downs` count is updated. This accounts for disconnects caused by genuine connection drops rather than exploit attempts, allowing the player to keep their first two primary weapons, equipment, and points while still incurring the natural penalty of waiting until the next round to respawn.
     - **Disconnecting after full death:** Perks, weapons, ammunition, map equipment, and saved position/angles are wiped from the snapshot while retaining match statistics. Upon rejoining, the game handles the respawn normally with the default spawn location and starting loadout.
+  - **Up to 8 Perks & Order Preservation:** Full support for storing and restoring up to **8 perks** (including bonus/Easter Egg perks) in the exact order they were acquired, with identical behavior in Solo and Co-op.
   - **Third Weapon (Mule Kick) Control:** Proper classification and restoration of the 3rd primary weapon, strictly gated by `specialty_additionalprimaryweapon` ownership.
   - **Mines & Deployable Equipment:** Verified full functionality (including detonation/triggering) for **Claymores** (`claymore_zm`) and **Bouncing Betties** (`mine_bouncing_betty`) after rejoining.
   - **Special Map Grenades:** Tested and verified restoration and ammo sync for `zombie_black_hole_bomb`, `zombie_quantum_bomb`, and `zombie_nesting_dolls`.
@@ -269,4 +270,3 @@ Upon rejoining, Player 2 waits for the remaining zombie in the round to be elimi
 ## Contributing & Feedback
 
 This project is **open source**. Bug reports, feedback, and feature suggestions are welcome—feel free to open a ticket in the [Issues](../../issues) section of this repository.
-

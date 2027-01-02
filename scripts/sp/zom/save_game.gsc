@@ -142,7 +142,9 @@ savedata_capture_weapons(p)
             savedata_telemetry("capture classified player=" + player_name
                 + " weapon=" + current_weapon + " slot=mine");
         }
-        else if (current_weapon == "bowie_knife_zm" || current_weapon == "knife_zm")
+        else if (current_weapon == "bowie_knife_zm"
+         || current_weapon == "knife_zm"
+         || current_weapon == "sickle_knife_zm")
         {
             weapons[5] = current_weapon;
             savedata_telemetry("capture classified player=" + player_name
@@ -156,6 +158,7 @@ savedata_capture_weapons(p)
             continue;
         }
         else if (current_weapon == "zombie_bowie_flourish"
+            || current_weapon == "zombie_sickle_flourish"
             || current_weapon == "zombie_knuckle_crack")
         {
             savedata_telemetry("capture ignored transient melee player="
@@ -213,10 +216,24 @@ savedata_capture_weapons(p)
     return weapons;
 }
 
+savedata_array_contains(list, value)
+{
+    if (!IsDefined(list))
+        return false;
+
+    for (i = 0; i < list.size; i++)
+    {
+        if (list[i] == value)
+            return true;
+    }
+
+    return false;
+}
+
 savedata_capture_perks(p)
 {
     perks = [];
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < 8; i++)
         perks[i] = "none";
 
     player_name = "unknown";
@@ -235,29 +252,68 @@ savedata_capture_perks(p)
     perk_list[6] = "specialty_quickrevive";
     perk_list[7] = "specialty_additionalprimaryweapon";
 
-    perk_count = 0;
-    for (i = 0; i < perk_list.size; i++)
+    // --------------------------------------------------------------------------
+    // 1. Retain Previously Tracked Perks That Are Still Active (Preserving Order)
+    // --------------------------------------------------------------------------
+    ordered_perks = [];
+    if (IsDefined(p.savedataPerkOrder))
     {
-        has_perk = p HasPerk(perk_list[i]);
-        has_perk_text = "no";
-        if (has_perk)
-            has_perk_text = "yes";
-        slot_available_text = "no";
-        if (perk_count < perks.size)
-            slot_available_text = "yes";
-
-        savedata_telemetry("capture perk check player=" + player_name
-            + " perk=" + perk_list[i] + " has=" + has_perk_text
-            + " slot_available=" + slot_available_text);
-        if (has_perk && perk_count < perks.size)
+        for (i = 0; i < p.savedataPerkOrder.size; i++)
         {
-            perks[perk_count] = perk_list[i];
-            perk_count++;
+            tracked_perk = p.savedataPerkOrder[i];
+            if (IsDefined(tracked_perk)
+                && tracked_perk != "none"
+                && tracked_perk != ""
+                && p HasPerk(tracked_perk)
+                && !savedata_array_contains(ordered_perks, tracked_perk))
+            {
+                ordered_perks[ordered_perks.size] = tracked_perk;
+            }
         }
     }
 
+    // --------------------------------------------------------------------------
+    // 2. Append Newly Acquired Perks In Detection Order
+    // --------------------------------------------------------------------------
+    for (i = 0; i < perk_list.size; i++)
+    {
+        perk_id = perk_list[i];
+        has_perk = p HasPerk(perk_id);
+        has_perk_text = "no";
+        if (has_perk)
+            has_perk_text = "yes";
+
+        slot_available_text = "no";
+        if (ordered_perks.size < perks.size)
+            slot_available_text = "yes";
+
+        savedata_telemetry("capture perk check player=" + player_name
+            + " perk=" + perk_id + " has=" + has_perk_text
+            + " slot_available=" + slot_available_text);
+
+        if (has_perk
+            && ordered_perks.size < perks.size
+            && !savedata_array_contains(ordered_perks, perk_id))
+        {
+            ordered_perks[ordered_perks.size] = perk_id;
+        }
+    }
+
+    p.savedataPerkOrder = ordered_perks;
+
+    for (i = 0; i < ordered_perks.size && i < perks.size; i++)
+        perks[i] = ordered_perks[i];
+
+    perks_text = "";
+    for (i = 0; i < perks.size; i++)
+    {
+        if (i > 0)
+            perks_text = perks_text + ",";
+        perks_text = perks_text + perks[i];
+    }
+
     savedata_telemetry("capture perks player=" + player_name
-        + " saved=" + perks[0] + "," + perks[1] + "," + perks[2] + "," + perks[3]);
+        + " saved=" + perks_text);
     return perks;
 }
 
