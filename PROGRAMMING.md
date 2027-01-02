@@ -14,8 +14,8 @@ All runtime GSC code is under `scripts\sp\zom\`.
 | `load_data_files.gsc` | Reads the active per-player save file and parses its `LP`, `LPe`, `LW`, and optional `LM` rows. |
 | `file_reader.gsc` | Shared parsers and older file/cache helper routines. The active per-player loader calls its line parsers. |
 | `listeners\listener_statistics.gsc` | Applies loaded score and statistics to the player. |
-| `listeners\listener_weapons.gsc` | Rebuilds the player's inventory and ammunition, including special map grenades, mines, melee weapons, and the optional third weapon. |
-| `listeners\listener_perks.gsc` | Restores perks, removes perks on down, and handles solo Quick Revive behavior. |
+| `listeners\listener_weapons.gsc` | Rebuilds the player's inventory and ammunition, including special map grenades, mines, and the optional third weapon. |
+| `listeners\listener_perks.gsc` | Restores perks in saved acquisition order (unified across Solo and Co-op) and removes perks on down. |
 
 `missingasset.csv` is not part of the save/load lifecycle. `.gitignore` excludes runtime `scriptdata` contents and `games_mp.log`; do not commit player save files or runtime logs.
 
@@ -48,7 +48,7 @@ All runtime GSC code is under `scripts\sp\zom\`.
 2. Calls `savedataInitializePlayer()`.
 3. Starts `main::onPlayerSpawned()`.
 
-Player initialization resolves the persistent name from `player.playername`, falling back to the entity GUID only if the name is missing. In file mode, it registers `<name>.txt` in `level.savedataFilePaths` once and performs fresh-session file cleanup when required. It then initializes per-player status flags and starts the player's spawn, manual-save, periodic-save, downed-state, and final-death listeners.
+Player initialization resolves the persistent name from `player.playername`, falling back to the entity GUID only if the name is missing. In file mode, it registers `<name>.txt` in `level.savedataFilePaths` once and performs fresh-session file cleanup when required. It then initializes per-player status flags (including `player.savedataPerkOrder = []`) and starts the player's spawn, manual-save, periodic-save, downed-state, and final-death listeners.
 
 If file mode starts below the threshold, the exact `<playername>.txt` path is checked and removed synchronously during player initialization. This deliberately avoids relying on `fs_listfiles("*.txt")` for the startup case; that API returned zero files in the tested environment even when a player's save existed. Memory-only mode does not inspect or delete disk files.
 
@@ -65,7 +65,7 @@ The loader:
 3. Otherwise, gets the current map from `GetDvar("mapname")` and checks `level.savedataCache[map_name][player_name]`.
 4. If a valid cache entry exists, it uses that snapshot. On a cache miss, file mode requires file I/O, reads the `LP` header, checks the saved player name, and parses the file. Memory-only mode never consults the filesystem; if the cache misses, it completes loading without restoring saved data.
 5. Rejects incomplete data or snapshots whose stored map differs from the current map.
-6. Stores a validated disk snapshot in the in-memory cache, applies position and angles only when both were saved, and restores statistics. It restores perks and weapons only when the snapshot contains at least one of them; otherwise the game's normal spawn/default handling is left untouched.
+6. Stores a validated disk snapshot in the in-memory cache, seeds `self.savedataPerkOrder` from the loaded perks so subsequent captures preserve the restored order, applies position and angles only when both were saved, and restores statistics. It restores perks and weapons only when the snapshot contains at least one of them; otherwise the game's normal spawn/default handling is left untouched.
 7. During `savedataRestorePerksAndWeapons()`, calls `DisableWeapons()` before perk restoration so the player's hands/viewmodel remain hidden while perks are applied and during the 2-second wait, then calls `EnableWeapons()` immediately before restoring weapons.
 8. Restores Moon equipment after the primary and third-weapon restore sequence when the snapshot has an `LM` record.
 9. Removes the disk file after successful application when the snapshot came from disk. A cache hit is not removed and marks loading complete.
@@ -106,8 +106,8 @@ Temporary power-up weapons replace or hide the player's normal firearm inventory
 Both downed and final-death cleanup share a unified pipeline in `listeners\save_listener.gsc`: `savedataUpdatePlayerSnapshot(player, mode)` (`"downed"` or `"death"`), backed by `savedataApplySnapshotCleanup(savedata, mode, player)`, `savedataSyncSnapshotStats(savedata, mode, player)`, and `savedataWriteSnapshotToDisk(path, player_name, savedata)`.
 
 - **Statistics synchronization (`savedataSyncSnapshotStats`):** Before applying cleanup, live player statistics are captured so kills, score, and downs from the last seconds before going down or dying are preserved. In `"downed"` mode, the `downs` counter is guaranteed to increment by at least `+1` (handling same-frame engine timing); in `"death"` mode, the higher value between saved and live `downs` is retained to avoid double-counting.
-- **Downed (`savedataWatchPlayerDowned` -> `savedataClearPlayerPerksOnDowned`):** Immediately removes active perks with `UnsetPerk()`, pauses autosaves, and updates the saved snapshot (in memory and on disk in file mode) to clear all perks (`none`) and the Mule Kick third weapon (`weapons[15..17]`). The first two primary weapons, equipment, position/angles, and synchronized statistics remain intact so a player who disconnects while downed rejoins without perks or a third weapon.
-- **Final death (`savedataWatchPlayerDeath` -> `savedataClearPlayerLoadoutOnDeath`):** Listens for `death` and `bled_out`, marks the player dead, and clears perks (`none`), all weapon slots/ammo, Moon equipment (`none`), and position/angles (absent). Synchronized statistics and map validation metadata remain available. On load, absent position/angles cause the mod to skip `SetOrigin` and `SetPlayerAngles`; absent perks or weapons cause it to skip those restore helpers so the game's default spawn/loadout behavior is preserved.
+- **Downed (`savedataWatchPlayerDowned` -> `savedataClearPlayerPerksOnDowned`):** Immediately clears `self.savedataPerkOrder`, removes active perks with `UnsetPerk()`, pauses autosaves, and updates the saved snapshot (in memory and on disk in file mode) to clear all 8 perk slots (`none`) and the Mule Kick third weapon (`weapons[15..17]`). The first two primary weapons, equipment, position/angles, and synchronized statistics remain intact so a player who disconnects while downed rejoins without perks or a third weapon.
+- **Final death (`savedataWatchPlayerDeath` -> `savedataClearPlayerLoadoutOnDeath`):** Listens for `death` and `bled_out`, marks the player dead, clears `self.savedataPerkOrder`, and clears all 8 perk slots (`none`), all weapon slots/ammo, Moon equipment (`none`), and position/angles (absent). Synchronized statistics and map validation metadata remain available. On load, absent position/angles cause the mod to skip `SetOrigin` and `SetPlayerAngles`; absent perks or weapons cause it to skip those restore helpers so the game's default spawn/loadout behavior is preserved.
 
 In file mode, both cleanup modes validate the existing save by player owner and parse it before rewriting with `savedataWriteSnapshotToDisk()`. Invalid or mismatched files are left untouched and an error is reported. Disabled file I/O or a failed rewrite is logged/reported rather than treated as success. The death flag is cleared when `spawned_player` occurs after death; saving can resume after respawn. A `player_revived` notification does not clear saved data.
 
@@ -149,10 +149,14 @@ The parser reads the first 11 fields as before and the active save loader requir
 ### `LPe` — perks
 
 ```text
-LPe|player_name|perk_1|perk_2|perk_3|perk_4
+LPe|player_name|perk_1|perk_2|perk_3|perk_4|perk_5|perk_6|perk_7|perk_8
 ```
 
-The parser requires at least 6 tokens. The writer checks a fixed list and stores at most four perks, using `HasPerk` IDs rather than bottle weapon names or HUD shader names. The current list/order is `specialty_flakjacket` (PhD Flopper), `specialty_deadshot` (Deadshot Daiquiri), `specialty_longersprint` (Stamin-Up), `specialty_armorvest` (Juggernog), `specialty_fastreload` (Speed Cola), `specialty_rof` (Double Tap), `specialty_quickrevive` (Quick Revive), and `specialty_additionalprimaryweapon` (Mule Kick). The first three are checked before the remaining standard perks; if more than four are held, only the first four found in this order fit in the row. Bottle weapon IDs such as `zombie_perk_bottle_deadshot` are consumables and are not saved as perks.
+The writer stores up to **8** perks (covering all Black Ops 1 Zombies perks, including bonus perks earned via Easter Eggs or map rewards), using `HasPerk` IDs rather than bottle weapon names or HUD shader names. The parser in `file_reader.gsc` continues to accept legacy 4-perk rows (`tokens.size >= 6`) for backward compatibility and pads any missing slots up to 8 with `"none"`.
+
+The tracked perk IDs are `specialty_flakjacket` (PhD Flopper), `specialty_deadshot` (Deadshot Daiquiri), `specialty_longersprint` (Stamin-Up), `specialty_armorvest` (Juggernog), `specialty_fastreload` (Speed Cola), `specialty_rof` (Double Tap), `specialty_quickrevive` (Quick Revive), and `specialty_additionalprimaryweapon` (Mule Kick). Bottle weapon IDs such as `zombie_perk_bottle_deadshot` are consumables and are not saved as perks.
+
+**Acquisition order preservation:** `savedata_capture_perks()` maintains per-player `p.savedataPerkOrder` without adding extra threads. On each capture, it retains previously tracked perks that are still active (so stolen or lost perks are removed while remaining perks keep their order) and appends any newly acquired perks at the end. `p.savedataPerkOrder` is seeded from the loaded snapshot on rejoin and reset on connect, downed, and final death. `listeners\listener_perks.gsc::add_perks()` restores all perks strictly in the saved `LPe` order with identical behavior for both Solo and Co-op.
 
 ### `LW` — weapon inventory and ammunition
 
@@ -226,6 +230,7 @@ When adding work, prefer doing it within an existing lifecycle listener instead 
 15. On a map with Semtex, verify sticky wins capture when normal frags are also in the inventory, that delayed map initialization does not leave both grenade types equipped, and that advancing to the next round refills only `sticky_grenade_zm` (not `frag_grenade_zm`).
 16. Wait for an autosave with perks and Mule Kick (3 weapons), then go down and disconnect. Verify that on rejoin, perks and the 3rd weapon are cleared, the first 2 weapons and equipment restore without triggering anti-cheat, and the `downs` counter incremented by 1.
 17. Die fully and verify perks/weapons and position/angles are cleared from the current-map cache and, in file mode, from the owned save file. Confirm statistics (including `downs`, without double-counting) still load, the game chooses the respawn position, and default perks/weapons are not disturbed by empty restore calls.
+18. Acquire more than 4 perks (e.g., 5–8 perks via map rewards or Easter Eggs) in a specific purchase order, waiting for a save between purchases. Disconnect and rejoin (in both Solo and Co-op) and verify all 8 `LPe` slots are preserved and restored in the exact same HUD order.
 18. Pick up a Death Machine power-up and verify that both periodic and manual (`save_game`) saves are skipped until it expires, leaving the previous weapon snapshot intact.
 19. On Call of the Dead (`zombie_coast`), pick up George Romero's Wunderwaffe power-up after an initial snapshot exists. Verify that periodic and manual saves continue updating score, stats, perks, and position while preserving the previous weapons (`LW`), and that reconnecting restores the prior weapons rather than `tesla_gun_zm`.
 20. On Call of the Dead (`zombie_coast`), buy the Sickle (`sickle_knife_zm`), wait for a save, disconnect, and rejoin. Verify `sickle_knife_zm` is stored in the `melee` slot, `zombie_sickle_flourish` is excluded, and melee attacks use the Sickle after restoration.

@@ -286,8 +286,14 @@ parse_perks_line(linea)
     }
 
     perks = [];
-    for (i = 0; i < 4; i++)
-        perks[i] = datos[i + 2];
+    for (i = 0; i < 8; i++)
+    {
+        token_index = i + 2;
+        if (token_index < datos.size && IsDefined(datos[token_index]) && datos[token_index] != "")
+            perks[i] = datos[token_index];
+        else
+            perks[i] = "none";
+    }
 
     resultado = [];
     resultado[0] = datos[1];

@@ -32,6 +32,7 @@ savedataInitializePlayer(player)
     player.savedataApplied = false;
     player.savedataIsDowned = false;
     player.savedataIsDead = false;
+    player.savedataPerkOrder = [];
 
     player thread savedataWatchPlayerSpawned();
     player thread savedataWatchPlayerSaveCommand();
@@ -307,6 +308,14 @@ savedataLoadPlayer()
 
     self.savedataStats = savedata[0];
     self.savedataPerks = savedata[1];
+    self.savedataPerkOrder = [];
+
+    for (i = 0; i < self.savedataPerks.size; i++)
+    {
+        if (self.savedataPerks[i] != "none" && self.savedataPerks[i] != "")
+            self.savedataPerkOrder[self.savedataPerkOrder.size] = self.savedataPerks[i];
+    }
+
     self.savedataWeapons = savedata[2];
     self.savedataPosition = savedata[3];
     self.savedataHasSavegame = true;
@@ -672,7 +681,7 @@ savedataApplySnapshotCleanup(savedata, mode, player)
     // 1. Clear All Perks (Always Lost on Downed or Death)
     // --------------------------------------------------------------------------
     perks = [];
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < 8; i++)
         perks[i] = "none";
     savedata[1] = perks;
 
@@ -809,6 +818,7 @@ savedataWatchPlayerDowned()
     {
         self waittill("player_downed");
         self.savedataIsDowned = true;
+        self.savedataPerkOrder = [];
         self scripts\sp\zom\listeners\listener_perks::remove_all_perks();
         savedataClearPlayerPerksOnDowned(self);
         scripts\sp\zom\save_game::savedata_telemetry(
@@ -836,6 +846,7 @@ savedataWatchPlayerDeath()
         self waittill_any("death", "bled_out");
         self.savedataIsDead = true;
         self.savedataIsDowned = false;
+        self.savedataPerkOrder = [];
         scripts\sp\zom\save_game::savedata_telemetry(
             "player final death signal received player=" + self.savedataPlayerName
         );
